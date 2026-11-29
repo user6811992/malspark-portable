@@ -26,7 +26,9 @@ from pathlib import Path
 
 from malspark.core.logger import logger
 
-CARDS_FILE = Path(__file__).resolve().parents[3] / "data" / "attck_technique_cards.json"
+from malspark.core.data_paths import data_dir as _data_dir
+
+CARDS_FILE = _data_dir() / "attck_technique_cards.json"
 
 # The kinds a card may be, and how the card line says each.
 BEHAVIOUR_KIND = "behaviour"

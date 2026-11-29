@@ -71,7 +71,9 @@ from malspark.providers.call_arguments import pick_argument
 # Default rules directory
 # ---------------------------------------------------------------------------
 
-_DEFAULT_RULES_DIR = Path(__file__).resolve().parents[3] / "data" / "sigma_rules"
+from malspark.core.data_paths import data_dir as _data_dir
+
+_DEFAULT_RULES_DIR = _data_dir() / "sigma_rules"
 
 
 # ---------------------------------------------------------------------------

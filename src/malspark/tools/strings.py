@@ -592,7 +592,9 @@ _TWO_PART_PUBLIC_SUFFIXES = frozenset(
 # not a shortened list, keep compile artefacts out. ".onion" is not in the
 # root zone: hidden services have a fixed address shape that a dedicated
 # pattern validates.
-TLD_LIST_PATH = Path(__file__).resolve().parents[3] / "data" / "tlds-alpha-by-domain.txt"
+from malspark.core.data_paths import data_dir as _data_dir
+
+TLD_LIST_PATH = _data_dir() / "tlds-alpha-by-domain.txt"
 
 
 def read_tld_list(text: str) -> tuple[str, frozenset[str]]:

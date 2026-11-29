@@ -112,18 +112,20 @@ DOWNLOAD_SIZE_FACTOR = 4
 # The vendored technique universe, shipped so validation works with no network.
 # New shape: one sorted id list per domain. The former flat list (and the
 # ``{"count", "technique_ids"}`` wrapper it grew) is still read, as enterprise.
-VALID_IDS_FILE = Path(__file__).resolve().parents[3] / "data" / "attck_valid_ids.json"
+from malspark.core.data_paths import data_dir as _data_dir
+
+VALID_IDS_FILE = _data_dir() / "attck_valid_ids.json"
 # The vendored technique table, written by the same script from the same
 # bundles: per technique id, its domain, its name, its tactic slugs and its
 # MITRE platforms, plus the tactic catalogue per domain. It is what makes every
 # dictionary question about a technique answerable with no network and no
 # bundle load; the cached bundles are consulted only for an id it lacks.
-TECHNIQUES_FILE = Path(__file__).resolve().parents[3] / "data" / "attck_techniques.json"
+TECHNIQUES_FILE = _data_dir() / "attck_techniques.json"
 # Ids a previous vendored catalogue had and the current release does not, with
 # the release they went in and the id that revoked them where the bundle names
 # one, written by the same script. What lets a stored report or a prompt that
 # still names T1562.001 read as retired, not invented.
-RETIRED_IDS_FILE = Path(__file__).resolve().parents[3] / "data" / "attck_retired_ids.json"
+RETIRED_IDS_FILE = _data_dir() / "attck_retired_ids.json"
 
 # Our platform vocabulary translated into MITRE's ``x_mitre_platforms`` strings.
 # An empty tuple means "do not filter on platform": a cross-platform or
