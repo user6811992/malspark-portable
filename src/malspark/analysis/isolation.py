@@ -151,7 +151,12 @@ def _shares(theirs: Iterable[int] | None, ours: Iterable[int]) -> bool | None:
 
 def _worker_groups() -> frozenset[int]:
     """The worker's effective group and supplementary groups."""
-    return frozenset({os.getegid(), *os.getgroups()})
+    if not hasattr(os, "getegid"):
+        return frozenset()
+    try:
+        return frozenset({os.getegid(), *os.getgroups()})
+    except (AttributeError, OSError):
+        return frozenset()
 
 
 def _cap_zero(status: Mapping[str, str] | None, key: str) -> bool | None:
@@ -196,7 +201,7 @@ def measure_process(pid: int, env_names: Iterable[str]) -> dict[str, Any]:
         "uid": uids[1] if uids else None,
         # Any of the four user ids (real, effective, saved, filesystem) that is
         # the worker's effective one: a saved or real id can be taken back.
-        "same_uid_as_worker": _shares(uids, {os.geteuid()}),
+        "same_uid_as_worker": _shares(uids, {os.geteuid()}) if hasattr(os, "geteuid") else None,
         # Any of the four group ids, or a supplementary group, that is one of
         # the worker's groups: a group opens what is group-readable.
         "shares_group_with_worker": (
@@ -324,7 +329,7 @@ def worker_facts() -> dict[str, Any]:
     status = _status("self")
     uid = _effective_uid(status)
     return {
-        "uid": os.geteuid() if uid is None else uid,
+        "uid": (os.geteuid() if (uid is None and hasattr(os, "geteuid")) else uid),
         "cap_eff_zero": _cap_eff_zero(status),
         "cap_prm_zero": _cap_zero(status, "CapPrm"),
         "cap_amb_zero": _cap_zero(status, "CapAmb"),

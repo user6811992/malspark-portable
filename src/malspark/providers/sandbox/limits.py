@@ -73,7 +73,7 @@ def stream_to_file_capped(response: Any, out: Path, *, what: str, cap: int | Non
 
     limit = MAX_RESPONSE_BYTES if cap is None else cap
     written = 0
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     try:
         with os.fdopen(os.open(out, flags, 0o600), "wb") as handle:
             for chunk in response.iter_bytes(CHUNK_BYTES):

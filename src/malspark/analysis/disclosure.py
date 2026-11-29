@@ -1399,9 +1399,13 @@ def run_disclosure(
     except Exception as exc:  # noqa: BLE001 — an absent block is right; a guessed one is not
         from malspark.core.logger import logger
 
+        import traceback
+
         logger.warning(
-            "disclosure: the run's disclosure block was not built (%s); the report carries none.",
+            "disclosure: the run's disclosure block was not built (%s): %s\n%s",
             type(exc).__name__,
+            exc,
+            "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
         )
         return None
 

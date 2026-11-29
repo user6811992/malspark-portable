@@ -467,7 +467,7 @@ class CAPEv2Client:
         long as the download takes. Streamed to disk, never held in memory; a
         partial file is removed by the caller.
         """
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(out, flags, 0o600), "wb") as f:
             for chunk in resp.iter_bytes(65536):
                 f.write(chunk)

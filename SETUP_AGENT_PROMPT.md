@@ -60,16 +60,26 @@ gguf-radar scan <any .gguf>   # expect [CLEAN] or [MALICIOUS]
 ```
 
 ### 9. Mock scan (no LLM)
+Windows:
+```powershell
+uv run malspark scan C:\Windows\System32\where.exe --mock
+```
+Linux/macOS:
 ```bash
-uv run malspark scan ./sample.exe --mock
+uv run malspark scan /bin/ls --mock
 ```
 Expect: "STIX output written to: ...".
 
 ### 10. Live scan (if LLM running)
+Windows (PowerShell):
+```powershell
+Get-Content .env | ForEach-Object { if ($_ -match '^(?!#)(.+?)=(.+)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2]) } }
+uv run malspark scan C:\Windows\System32\where.exe --output out.json --report report.md
+```
+Linux/macOS (bash):
 ```bash
-# bash
 set -a; source .env; set +a
-uv run malspark scan ./sample.exe --output out.json --report report.md
+uv run malspark scan ./sample --output out.json --report report.md
 ```
 Expect: STIX output written + verdict printed.
 

@@ -147,7 +147,10 @@ def _sweep_loose_runs() -> None:
             info = entry.lstat()
         except OSError:
             continue
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        getuid = getattr(os, "getuid", None)
+        if getuid is not None and info.st_uid != getuid():
             continue
         if staging.newest_mtime(entry) < cutoff:
             staging.remove_tree(entry)
