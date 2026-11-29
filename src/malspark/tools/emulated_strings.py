@@ -81,6 +81,8 @@ FLOSS_BINARY_SHA256 = "d71b9ea4fe3b2de974dc1ae3c5d0f67569921bc118dcb02ed72e905a6
 # well, so an x86-64 host still runs the standalone build alone and an arm64
 # host with x86-64 emulation may still run it (the version probe judges).
 FLOSS_LAUNCHER_SHA256 = "83052aa58a23d8850da7aabcc7717be4fc5dc38e0bb3d5456a2b08bf3d6482ee"
+# Standalone Windows build of the same release (mandiant/flare-floss v3.1.1).
+FLOSS_WINDOWS_BINARY_SHA256 = "3A208AB834B4791E81592D66E91A7F07B3458504484D87C44ED32BC7384DF7EF"
 _LAUNCHER_MACHINES = frozenset({"aarch64", "arm64"})
 
 # Where an operator names the executable, set in the analysis server's ``env``.
@@ -211,9 +213,13 @@ def accepted_sha256s(machine: str | None = None) -> frozenset[str]:
     cannot run what it holds is told so by the version probe.
     """
     name = (platform.machine() if machine is None else machine).lower()
+    accepted = {FLOSS_BINARY_SHA256}
     if name in _LAUNCHER_MACHINES:
-        return frozenset({FLOSS_BINARY_SHA256, FLOSS_LAUNCHER_SHA256})
-    return frozenset({FLOSS_BINARY_SHA256})
+        accepted.add(FLOSS_LAUNCHER_SHA256)
+    # The standalone Windows build ships as floss.exe with its own digest.
+    if sys.platform == "win32":
+        accepted.add(FLOSS_WINDOWS_BINARY_SHA256)
+    return frozenset(accepted)
 
 
 def previous_install_path() -> Path:
