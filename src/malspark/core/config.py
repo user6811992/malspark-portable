@@ -2046,6 +2046,7 @@ def _builtin_servers() -> dict[str, MCPServerConfig]:
             args=["services/analysis-mcp/server.py"],
             cwd="services/analysis-mcp",
             env_allow=[
+                "MALSPARK_FLOSS_PATH",
                 "MALSPARK_STAGING_DIR",
                 "MALSPARK_STAGING_TTL_HOURS",
                 "MALSPARK_SAMPLE_ROOTS",

@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import os
 import signal
+import subprocess
 import threading
 from collections.abc import Callable, Hashable
 from typing import Any
@@ -131,7 +132,11 @@ def kill_all_on_exit() -> None:
         signal.signal(number, signal.SIG_DFL)
         os.kill(os.getpid(), number)
 
-    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    numbers = [signal.SIGTERM, signal.SIGINT]
+    sighup = getattr(signal, "SIGHUP", None)
+    if sighup is not None:
+        numbers.insert(1, sighup)
+    for number in numbers:
         signal.signal(number, _on_signal)
 
 
@@ -143,8 +148,20 @@ def kill_process_group(pid: int) -> None:
     signal the server itself.
     """
     pid = int(pid or 0)
-    if pid <= 1 or pid == os.getpid() or pid == os.getpgrp():
+    own_group = os.getpgrp() if hasattr(os, "getpgrp") else None
+    if pid <= 1 or pid == os.getpid() or pid == own_group:
         logger.debug("refused to kill pid %d: it is not a child of this run.", pid)
+        return
+    if os.name == "nt":
+        # Windows has no process groups to signal; taskkill /T walks the
+        # child tree, which is what the POSIX group kill does.
+        with contextlib.suppress(OSError):
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         return
     try:
         os.killpg(pid, signal.SIGKILL)
