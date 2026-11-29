@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from malspark.analysis.technique_ids import TECHNIQUE_ID_EXACT_RE
+from malspark.core.data_paths import data_dir as _data_dir
 from malspark.core.logger import logger
 from malspark.core.previous_name import PREVIOUS_NAME
 
@@ -112,8 +113,6 @@ DOWNLOAD_SIZE_FACTOR = 4
 # The vendored technique universe, shipped so validation works with no network.
 # New shape: one sorted id list per domain. The former flat list (and the
 # ``{"count", "technique_ids"}`` wrapper it grew) is still read, as enterprise.
-from malspark.core.data_paths import data_dir as _data_dir
-
 VALID_IDS_FILE = _data_dir() / "attck_valid_ids.json"
 # The vendored technique table, written by the same script from the same
 # bundles: per technique id, its domain, its name, its tactic slugs and its

@@ -21,6 +21,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from malspark.core.data_paths import data_dir as _data_dir
+
 # The shortest run worth calling a string. Six characters is long enough to
 # clear the accidental ASCII inside compiled code and short enough to keep a
 # four-letter host with a two-letter TLD.
@@ -592,8 +594,6 @@ _TWO_PART_PUBLIC_SUFFIXES = frozenset(
 # not a shortened list, keep compile artefacts out. ".onion" is not in the
 # root zone: hidden services have a fixed address shape that a dedicated
 # pattern validates.
-from malspark.core.data_paths import data_dir as _data_dir
-
 TLD_LIST_PATH = _data_dir() / "tlds-alpha-by-domain.txt"
 
 

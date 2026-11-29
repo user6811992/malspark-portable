@@ -24,9 +24,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from malspark.core.logger import logger
-
 from malspark.core.data_paths import data_dir as _data_dir
+from malspark.core.logger import logger
 
 CARDS_FILE = _data_dir() / "attck_technique_cards.json"
 

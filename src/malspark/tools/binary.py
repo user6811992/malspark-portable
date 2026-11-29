@@ -987,7 +987,11 @@ def _write_carved(child: Path, blob: bytes) -> str | None:
     — is refused, because this call did not put it there.
     """
     try:
-        fd = os.open(child, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        fd = os.open(
+            child,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
     except FileExistsError:
         try:
             info = child.lstat()

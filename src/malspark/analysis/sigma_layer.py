@@ -64,14 +64,13 @@ from sigma.types import (
 )
 
 from malspark.analysis.technique_ids import sigma_technique_ids
+from malspark.core.data_paths import data_dir as _data_dir
 from malspark.core.logger import logger
 from malspark.providers.call_arguments import pick_argument
 
 # ---------------------------------------------------------------------------
 # Default rules directory
 # ---------------------------------------------------------------------------
-
-from malspark.core.data_paths import data_dir as _data_dir
 
 _DEFAULT_RULES_DIR = _data_dir() / "sigma_rules"
 
