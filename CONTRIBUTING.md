@@ -22,3 +22,15 @@ and our portability fixes.
 
 ## Code style
 Ruff (line length 100, target py313). Run `uv run ruff check src`.
+
+## Testing after every change
+Both setups (maintainer and contributor) must run and report results after each
+change or progression:
+
+1. `uv run python -m compileall -q src`
+2. `uv run python -c "import malspark"`
+3. `uv run malspark scan <file> --mock` (STIX output written)
+4. If an LLM server is running: one live scan with `--output out.json --report report.md`
+
+Report pass/fail and any errors to the `collab-checkin` team-link thread.
+Do not merge a change that breaks either setup.
