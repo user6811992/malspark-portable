@@ -1,0 +1,98 @@
+# ── Python build and cache output ──────────────────────────────────────
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# ── Virtual environments ───────────────────────────────────────────────
+# A pattern without a slash matches at any depth, so this covers apps/api/.venv
+# and apps/web/.venv as well as the root one.
+.venv
+
+# ── Node and Next.js ───────────────────────────────────────────────────
+node_modules/
+apps/web/.next/
+apps/web/out/
+# Notes ``next dev`` writes for coding agents on every start. They were taken
+# out of the tree deliberately; an untracked file that comes back on every
+# dev-server start is one ``git add -A`` away from being committed by accident.
+apps/web/AGENTS.md
+apps/web/CLAUDE.md
+# Playwright run artefacts: screenshots, traces, error contexts from failures.
+apps/web/test-results/
+apps/web/playwright-report/
+
+# ── Secrets ────────────────────────────────────────────────────────────
+# Every real .env and any *.local override, at any depth. The example and
+# template files are the tracked ones, at any depth, and win over the rules
+# above them.
+.env
+.env.local
+.env.*.local
+bootstrap.env
+!**/.env.example
+!**/.env.template
+
+# ── Real malware ───────────────────────────────────────────────────────
+# Any directory named samples/, which is the worker's mirror of MinIO-downloaded
+# binaries and the live-malware dataset copies beneath it. The three
+# data/samples/{dynamic,network,static}/sample_1.json fixtures were added to
+# git before this rule and stay tracked; a new fixture under data/samples/
+# needs `git add -f`, this rule will not let it in on its own.
+samples/
+# ...but not the web app's own samples route, which is source, not a payload drop.
+!apps/web/src/app/(app)/samples/
+# Runtime upload staging: the API streams uploads through data/uploads/.tmp
+# (Defender-excluded) before pushing to MinIO. Ephemeral.
+data/uploads/
+
+# ── Third-party corpora, fetched rather than vendored ──────────────────
+# scripts/dev/fetch_external.sh clones each at a pinned ref, licence file and all.
+external/
+data/sigma_rules/
+data/capa-rules/
+data/capa-signatures/
+data/external/
+# CAPE analysis reports: ~7 MB each and reproducible from the instance. No
+# trailing slash, so a symlink to the reports (a worktree borrowing them) is
+# ignored as well as the directory.
+data/cape_reports
+
+# ── Local model weights ────────────────────────────────────────────────
+/models/
+*.gguf
+*.safetensors
+
+# ── Machine-local output ───────────────────────────────────────────────
+# Logs at any depth, which is what keeps a root llama.log out of the index, and
+# the overnight watch directory.
+*.log
+logs/
+# ── Not part of this repository ────────────────────────────────────────
+# Third-party threat reports, the journal's guide and class files, reference
+# PDFs, drafts. One directory rather than a scatter of root-level entries, so
+# "is this ours" is answered by where a file sits.
+/other/
+
+# ── Tooling state ──────────────────────────────────────────────────────
+.claude/settings.local.json
+# Ephemeral cron lock, written per session by Claude /schedule.
+.claude/scheduled_tasks.lock
+# scripts/dev/ghidra_manager.py build state.
+.ghidra_mcp_state.json
+
+# Rehearsal outputs (scripts/rehearsal/run.py --out default) and its in-process work files.
+rehearsal-results/
+
+# Calibration set outputs (scripts/calibration/run.py build --out default): the
+# synthetic cases' bytes are rebuilt from scripts/calibration/seeds.json, never kept.
+calibration-set/
+# The private answer-key term list the leak check reads (scripts/calibration/leak_check.py).
+/answer-key-terms.txt
+# Its allow-list: digests of the private terms, kept beside them.
+/answer-key-allow.json

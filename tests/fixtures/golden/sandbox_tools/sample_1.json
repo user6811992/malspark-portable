@@ -1,0 +1,142 @@
+{
+  "sandbox_api_calls": {
+    "apis": [
+      {
+        "api": "HttpSendRequestW",
+        "count": 12,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "RegSetValueExW",
+        "count": 3,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "CreateProcessInternalW",
+        "count": 2,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "CryptAcquireContextW",
+        "count": 2,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "CreateRemoteThread",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "ShellExecuteExW",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "VirtualAllocEx",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      },
+      {
+        "api": "WriteProcessMemory",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": null,
+        "process_count": 1,
+        "processes": [
+          "2572"
+        ]
+      }
+    ],
+    "total": 8
+  },
+  "sandbox_dropped_files": {
+    "absent": [
+      "dropped_files"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_mutexes": {
+    "absent": [
+      "summary.mutexes",
+      "calls"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_network": {
+    "absent": [
+      "network"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_processes": {
+    "absent": [
+      "processes"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_registry_ops": {
+    "absent": [
+      "registry",
+      "calls"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_services_and_tasks": {
+    "absent": [
+      "summary.created_services",
+      "summary.started_services",
+      "summary.executed_commands",
+      "calls"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  },
+  "sandbox_signatures": {
+    "absent": [
+      "signatures"
+    ],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none."
+  }
+}

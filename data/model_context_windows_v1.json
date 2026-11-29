@@ -1,0 +1,294 @@
+{
+  "_comment": [
+    "A fallback, not a fact. Every endpoint that reports its own served window",
+    "is asked first (llama.cpp /props, Ollama /api/show, vLLM and compatible",
+    "/v1/models, Text Generation Inference /info, OpenRouter's model list); this",
+    "table answers for the vendor APIs that publish a window but do not serve it",
+    "over an endpoint, for an open-weight tag reached through a proxy that says",
+    "nothing, and for a vendor API that does serve it when that probe failed",
+    "(timed out, refused, or asked before the key was loaded). A row's source,",
+    "where one is recorded, is under window_sources. A published figure can change under a model id",
+    "without the id changing, so a wrong row is corrected either here or, per",
+    "deployment and without editing the tree, by setting",
+    "core.llm.openai.context_size to the window the server was started with.",
+    "Keys match the longest leading run of the model id, lower-cased, with any",
+    "vendor path segment in front of it and any tag after a colon removed.",
+    "Values are tokens. A model this table does not name falls back to the",
+    "conservative window named in malspark.llm.context_window."
+  ],
+  "windows": {
+    "claude-3": 200000,
+    "claude-haiku-4": 200000,
+    "claude-haiku-5-5": 1000000,
+    "claude-opus-4": 200000,
+    "claude-sonnet-4": 200000,
+    "deepseek-chat": 65536,
+    "deepseek-flash": 1048576,
+    "deepseek-v3": 65536,
+    "deepseek-v4-flash": 1048576,
+    "deepseek-v4-pro": 1048576,
+    "gemini-1.5-flash": 1048576,
+    "gemini-1.5-pro": 2097152,
+    "gemini-2.0-flash": 1048576,
+    "gemini-2.5-flash": 1048576,
+    "gemini-2.5-pro": 1048576,
+    "gemma-2": 8192,
+    "gemma-3": 131072,
+    "gpt-3.5-turbo": 16385,
+    "gpt-4": 8192,
+    "gpt-4-turbo": 128000,
+    "gpt-4.1": 1047576,
+    "gpt-4o": 128000,
+    "gpt-5": 400000,
+    "llama-3.1": 131072,
+    "llama-3.2": 131072,
+    "llama-3.3": 131072,
+    "llama3.1": 131072,
+    "llama3.2": 131072,
+    "llama3.3": 131072,
+    "mistral": 32768,
+    "mixtral": 32768,
+    "o1": 200000,
+    "o3": 200000,
+    "o4-mini": 200000,
+    "phi-4": 16384,
+    "qwen2.5": 32768,
+    "qwen3": 32768
+  },
+  "window_sources": {
+    "_comment": "Where a windows row is documented, and the day it was read. DeepSeek's Models & Pricing page states one context length, written 1M, for deepseek-flash and deepseek-v4-pro, and lists deepseek-v4-flash as a legacy name still accepted and served by the deepseek-flash model (DeepSeek-V4.1-Flash). 1M is read as 1,048,576 tokens, the reading the page's 384K takes in the max_output rows (393,216), and the figure DeepSeek's own model list serves (1,048,576, probed).",
+    "deepseek-flash": {
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (CONTEXT LENGTH 1M)",
+      "read": "2026-10-10"
+    },
+    "deepseek-v4-flash": {
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (CONTEXT LENGTH 1M; deepseek-v4-flash is the legacy name the page lists as accepted for deepseek-flash)",
+      "read": "2026-10-10"
+    },
+    "deepseek-v4-pro": {
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (CONTEXT LENGTH 1M)",
+      "read": "2026-10-10"
+    }
+  },
+  "max_output": {
+    "_comment": "The maximum output each model's vendor documents, with the page it is documented on. A model is listed only when its vendor's own documentation states the figure; a model not listed that a hosted API serves takes the documented fallback. DeepSeek's Models & Pricing page writes its figure as 384K, which is 393,216 tokens.",
+    "claude-haiku-5-5": {
+      "tokens": 128000,
+      "source": "https://platform.claude.com/docs/en/models/haiku-5-5/overview"
+    },
+    "deepseek-flash": {
+      "tokens": 393216,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing"
+    },
+    "deepseek-v4-flash": {
+      "tokens": 393216,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing; deepseek-v4-flash is the legacy name the page lists as accepted for deepseek-flash"
+    },
+    "deepseek-v4-pro": {
+      "tokens": 393216,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing"
+    },
+    "gpt-4.1": {
+      "tokens": 32768,
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1"
+    },
+    "gpt-4o": {
+      "tokens": 16384,
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o"
+    },
+    "gpt-4o-mini": {
+      "tokens": 16384,
+      "source": "https://developers.openai.com/api/docs/models/gpt-4o-mini"
+    }
+  },
+  "prices": {
+    "_comment": "What a model's tokens cost, in US dollars per million, as its vendor's own page documents them, with that page. Data for the operator's spend ceiling (core.llm.max_spend_usd_per_job), never a limit of its own: a row is read only where core.llm.model_prices names no price for the model, and a model not listed has no price. A row's own figures are its price outside every window; each window is a span of the day, UTC, on the weekdays it names, with the figures the vendor charges then, and a call is priced at the window its request was sent in. DeepSeek documents peak hours of 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, at twice the off-peak rate, and every other hour as off-peak; it does not say whether a request is timed at its start or its end. It also takes Chinese public holidays out of the peak hours, which no window here names: a call made in a peak window on such a day is priced at the peak rate, above what it cost. A row's cache_write prices are what a token written to the prompt cache costs, for five minutes or for an hour, and its tiers are the prices of a request whose prompt is over a number of tokens; Anthropic prices Claude Haiku 5.5 so, by prompt length, each request on its own.",
+    "deepseek-flash": {
+      "input_usd_per_mtok": 0.15,
+      "cached_input_usd_per_mtok": 0.003,
+      "output_usd_per_mtok": 0.6,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (off-peak rate: every hour outside the peak windows)",
+      "windows": [
+        {
+          "utc_from": "01:00",
+          "utc_to": "04:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 0.3,
+          "cached_input_usd_per_mtok": 0.006,
+          "output_usd_per_mtok": 1.2,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 01:00-04:00 UTC Monday to Friday)"
+        },
+        {
+          "utc_from": "06:00",
+          "utc_to": "10:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 0.3,
+          "cached_input_usd_per_mtok": 0.006,
+          "output_usd_per_mtok": 1.2,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 06:00-10:00 UTC Monday to Friday)"
+        }
+      ]
+    },
+    "deepseek-v4-flash": {
+      "input_usd_per_mtok": 0.15,
+      "cached_input_usd_per_mtok": 0.003,
+      "output_usd_per_mtok": 0.6,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (off-peak rate: every hour outside the peak windows); deepseek-v4-flash is the legacy name the page lists as accepted for deepseek-flash",
+      "windows": [
+        {
+          "utc_from": "01:00",
+          "utc_to": "04:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 0.3,
+          "cached_input_usd_per_mtok": 0.006,
+          "output_usd_per_mtok": 1.2,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 01:00-04:00 UTC Monday to Friday); deepseek-v4-flash is the legacy name the page lists as accepted for deepseek-flash"
+        },
+        {
+          "utc_from": "06:00",
+          "utc_to": "10:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 0.3,
+          "cached_input_usd_per_mtok": 0.006,
+          "output_usd_per_mtok": 1.2,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 06:00-10:00 UTC Monday to Friday); deepseek-v4-flash is the legacy name the page lists as accepted for deepseek-flash"
+        }
+      ]
+    },
+    "deepseek-v4-pro": {
+      "input_usd_per_mtok": 0.66,
+      "cached_input_usd_per_mtok": 0.022,
+      "output_usd_per_mtok": 1.98,
+      "source": "https://api-docs.deepseek.com/quick_start/pricing (off-peak rate: every hour outside the peak windows)",
+      "windows": [
+        {
+          "utc_from": "01:00",
+          "utc_to": "04:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 1.32,
+          "cached_input_usd_per_mtok": 0.044,
+          "output_usd_per_mtok": 3.96,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 01:00-04:00 UTC Monday to Friday)"
+        },
+        {
+          "utc_from": "06:00",
+          "utc_to": "10:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "input_usd_per_mtok": 1.32,
+          "cached_input_usd_per_mtok": 0.044,
+          "output_usd_per_mtok": 3.96,
+          "source": "https://api-docs.deepseek.com/quick_start/pricing (peak rate, 06:00-10:00 UTC Monday to Friday)"
+        }
+      ]
+    },
+    "claude-haiku-5-5": {
+      "input_usd_per_mtok": 0.1,
+      "cached_input_usd_per_mtok": 0.01,
+      "cache_write_input_usd_per_mtok": 0.125,
+      "cache_write_1h_input_usd_per_mtok": 0.2,
+      "output_usd_per_mtok": 0.5,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (Claude Haiku 5.5, for prompts up to 100,000 tokens)",
+      "tiers": [
+        {
+          "over_prompt_tokens": 100000,
+          "input_usd_per_mtok": 0.5,
+          "cached_input_usd_per_mtok": 0.05,
+          "cache_write_input_usd_per_mtok": 0.625,
+          "cache_write_1h_input_usd_per_mtok": 1.0,
+          "output_usd_per_mtok": 2.5,
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing (Claude Haiku 5.5, for prompts over 100,000 tokens: a prompt counts all its input tokens, cache reads and cache writes included)"
+        }
+      ]
+    }
+  },
+  "fixed_sampling": {
+    "_comment": "The model families whose vendor documents that a non-default temperature, top_p or top_k is refused with a 400 on every request. The Anthropic provider sends no sampling parameter to a model whose id starts with one of these keys; the Anthropic Models API states no such capability, so the vendor's documentation is the fact. A model not listed is sent the temperature it is built with.",
+    "claude-fable-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-haiku-5-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-mythos": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-opus-4-7": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-opus-4-8": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-opus-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    },
+    "claude-sonnet-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/thinking#sampling-parameters"
+    }
+  },
+  "prefix_bound_thinking": {
+    "_comment": "The model families whose vendor documents that a thinking block is bound to everything sent before it (the system prompt, the tools and every earlier message), so a request whose history was edited is refused. The Anthropic provider keeps such a model's history append-only (earlier user turns sent again as they were sent) and checks every thinking block it sends back; a model not listed is sent its history as before.",
+    "claude-fable-5-1": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking (the conversation check)"
+    },
+    "claude-haiku-5-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking (the conversation check)"
+    },
+    "claude-mythos-5-1": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking (the conversation check)"
+    },
+    "claude-opus-5-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking (the conversation check)"
+    },
+    "claude-sonnet-5-5": {
+      "source": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking (the conversation check)"
+    }
+  },
+  "thinks_by_default": {
+    "_comment": "The model families whose vendor documents that adaptive thinking is on by default: a request that omits thinking runs it, and while it runs no tool can be forced, so a schema offered as a tool beside other tools is answered in text. The Anthropic provider asks such a model in text for a structured answer that offers read_evidence, with no schema tool; a model not listed is offered the schema's tool as before.",
+    "claude-haiku-5-5": {
+      "source": "https://platform.claude.com/docs/en/about-claude/models/migration-guide (Claude Haiku 5.5: adaptive thinking is on by default, a request that omits thinking runs it)"
+    },
+    "claude-opus-5": {
+      "source": "https://platform.claude.com/docs/en/about-claude/models/migration-guide (Claude Opus 5 and Claude Opus 5.5: adaptive thinking is on by default, a request that omits thinking runs it)"
+    },
+    "claude-sonnet-5": {
+      "source": "https://platform.claude.com/docs/en/about-claude/models/migration-guide (Claude Sonnet 5 and Claude Sonnet 5.5: adaptive thinking is on by default, a request that omits thinking runs it)"
+    }
+  }
+}

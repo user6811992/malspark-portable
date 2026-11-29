@@ -1,0 +1,213 @@
+{
+  "arguments": {
+    "apk_info": [
+      "carved_path",
+      "certs",
+      "components",
+      "dex_strings",
+      "limit",
+      "manifest",
+      "native_libs",
+      "path",
+      "permissions"
+    ],
+    "archive_list": [
+      "carved_path",
+      "limit",
+      "path"
+    ],
+    "capa": [
+      "backend",
+      "carved_path",
+      "path",
+      "timeout_s"
+    ],
+    "capabilities": [],
+    "carve_payloads": [
+      "carved_path",
+      "path"
+    ],
+    "decode_string_blobs": [
+      "carved_path",
+      "include_unreferenced",
+      "limit",
+      "min_len",
+      "offset",
+      "path",
+      "schemes"
+    ],
+    "document_info": [
+      "carved_path",
+      "path"
+    ],
+    "elf_info": [
+      "carved_path",
+      "path"
+    ],
+    "find_crypto_constants": [
+      "carved_path",
+      "path"
+    ],
+    "floss": [
+      "carved_path",
+      "kinds",
+      "limit",
+      "min_len",
+      "offset",
+      "path",
+      "pattern",
+      "timeout_s"
+    ],
+    "function_index": [
+      "address",
+      "carved_path",
+      "path"
+    ],
+    "hashes": [
+      "carved_path",
+      "path"
+    ],
+    "identify_file": [
+      "carved_path",
+      "path"
+    ],
+    "iocs_from_file": [
+      "carved_path",
+      "kinds",
+      "path"
+    ],
+    "iocs_from_text": [
+      "kinds",
+      "text"
+    ],
+    "macho_info": [
+      "carved_path",
+      "path"
+    ],
+    "pe_info": [
+      "carved_path",
+      "exports",
+      "imports",
+      "overlay",
+      "path",
+      "pdb",
+      "resources",
+      "sections"
+    ],
+    "put_sample": [
+      "content_b64",
+      "filename",
+      "sha256"
+    ],
+    "put_sample_begin": [
+      "filename",
+      "sha256",
+      "size"
+    ],
+    "put_sample_chunk": [
+      "content_b64",
+      "seq",
+      "upload_id"
+    ],
+    "put_sample_finish": [
+      "upload_id"
+    ],
+    "release_job": [
+      "job"
+    ],
+    "resolve_api_hashes": [
+      "algorithms",
+      "carved_path",
+      "hashes",
+      "limit",
+      "offset",
+      "path"
+    ],
+    "run_reader": [
+      "arguments",
+      "job",
+      "reader"
+    ],
+    "sigma_match": [
+      "events",
+      "ruleset"
+    ],
+    "sigma_match_sandbox": [
+      "report",
+      "ruleset"
+    ],
+    "signing_info": [
+      "carved_path",
+      "file_type",
+      "path"
+    ],
+    "strings": [
+      "carved_path",
+      "encodings",
+      "end",
+      "limit",
+      "min_len",
+      "offset",
+      "path",
+      "pattern",
+      "start"
+    ],
+    "transform_bytes": [
+      "carved_path",
+      "length",
+      "offset",
+      "path",
+      "rva",
+      "show_length",
+      "show_offset",
+      "steps",
+      "va"
+    ],
+    "unpack_upx": [
+      "carved_path",
+      "path"
+    ],
+    "yara_scan": [
+      "carved_path",
+      "path",
+      "ruleset",
+      "text",
+      "timeout_s"
+    ]
+  },
+  "server": "analysis",
+  "source": "live handshake",
+  "tools": [
+    "apk_info",
+    "archive_list",
+    "capa",
+    "capabilities",
+    "carve_payloads",
+    "decode_string_blobs",
+    "document_info",
+    "elf_info",
+    "find_crypto_constants",
+    "floss",
+    "function_index",
+    "hashes",
+    "identify_file",
+    "iocs_from_file",
+    "iocs_from_text",
+    "macho_info",
+    "pe_info",
+    "put_sample",
+    "put_sample_begin",
+    "put_sample_chunk",
+    "put_sample_finish",
+    "release_job",
+    "resolve_api_hashes",
+    "run_reader",
+    "sigma_match",
+    "sigma_match_sandbox",
+    "signing_info",
+    "strings",
+    "transform_bytes",
+    "unpack_upx",
+    "yara_scan"
+  ]
+}

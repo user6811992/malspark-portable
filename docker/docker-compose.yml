@@ -1,0 +1,1312 @@
+# The compose project: every volume and network is named under it
+# (malspark_pgdata, ...), whichever directory compose is started from.
+# scripts/upgrade/rename-volumes-and-env.sh copies the volumes of a deployment
+# started before it was named into these names.
+name: malspark
+
+# One backend image for the three services that run this codebase (migrations,
+# API, worker). Declared once and tagged explicitly, so compose builds and
+# stores a single image instead of one per service.
+x-backend-image: &backend-image
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.backend
+  image: malspark-backend
+  # A fixed unprivileged uid/gid (the image's own account, 10001), no Linux
+  # capability, and no way to gain one it was not started with (a setuid
+  # binary, a file capability) (AUD-32-M5). The image's virtual environment
+  # and sources are root-owned, so read-only to this user. MALSPARK_UID and
+  # MALSPARK_GID run them under another id instead: a host whose login user
+  # also writes data/ sets them to that user's ids (`make docker-up` and
+  # `make dev-up` do, when neither the environment nor docker/.env does). The
+  # volume-init service below hands what root owns in the writable volumes to
+  # whichever id this is, and refuses to start the stack over anyone else's.
+  user: "${MALSPARK_UID:-10001}:${MALSPARK_GID:-10001}"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# What every sidecar that serves one analysis program (services/cli-sidecar:
+# die-mcp, ilspy-mcp, goresym-mcp, yarax-mcp, oletools-mcp, webcrack-mcp,
+# unblob-mcp and jadx-mcp below) is held to. Each opens the sample, so each is held as ghidra-mcp is
+# (X2): the worker's unprivileged ids (the worker writes its sample mirrors
+# 0700/0600 and these must read them), no Linux capability and no way to gain
+# one, a pids limit against a fork storm, and a read-only root whose only
+# writable place is a tmpfs for each run's scratch directory. Each holds no
+# platform credential: its only secret is its own token.
+x-cli-sidecar: &cli-sidecar
+  restart: unless-stopped
+  user: "${MALSPARK_UID:-10001}:${MALSPARK_GID:-10001}"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp
+  pids_limit: 256
+
+# What each sidecar's published-port relay is held to, as ghidra-port is: it
+# forwards bytes and nothing else, mounts nothing and holds nothing.
+x-sidecar-relay: &sidecar-relay
+  image: alpine/socat:1.8.1.3@sha256:603174b77eebaba25ba8f8ebb15e1234d6600409554e95d6fb203fd106150287
+  restart: unless-stopped
+  user: "65534:65534"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  pids_limit: 64
+  mem_limit: 64m
+
+services:
+  # ─────────────────────────────────────────────
+  # PostgreSQL 16 — Relational data store
+  # ─────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+    container_name: malspark-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-malspark}
+      POSTGRES_USER: ${POSTGRES_USER:-malspark}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in docker/.env (see README)}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-malspark} -d ${POSTGRES_DB:-malspark}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────────
+  # Redis 7 — Task queue, PubSub, cache
+  # ─────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+    container_name: malspark-redis
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--requirepass",
+        "${REDIS_PASSWORD:?set REDIS_PASSWORD in docker/.env (see README)}",
+        "--appendonly",
+        "yes",
+      ]
+    environment:
+      # Read by redis-cli itself (not the server), so the healthcheck below
+      # authenticates without the password ever appearing in argv/`docker inspect`.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD in docker/.env (see README)}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      # Exec form never runs through a shell, so "$$REDIS_PASSWORD" was passed
+      # to redis-cli as the literal four-character string "$REDIS_PASSWORD",
+      # and redis-cli exits 0 on WRONGPASS regardless — the container reported
+      # healthy no matter what. CMD-SHELL runs through /bin/sh, so REDISCLI_AUTH
+      # is picked up from the environment and the exit code is tied to an
+      # actual PONG via grep.
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─────────────────────────────────────────────
+  # Qdrant — Vector database (LTM / RAG), optional
+  # ─────────────────────────────────────────────
+  # Started under the `qdrant` profile, which the shipped docker/.env turns on
+  # (COMPOSE_PROFILES=ghidra,qdrant); an operator may take it out. Without it,
+  # set `memory.backend` = `memory` (long-term memory in process); with it,
+  # `memory.backend` = `qdrant` and its url `http://qdrant:6333`. Nothing else
+  # waits for it.
+  qdrant:
+    profiles: [qdrant]
+    # F3 (2026-07-05): pin instead of ``:latest`` for reproducibility. An
+    # unpinned server drifted to 1.18.x while the pinned qdrant-client is
+    # 1.17.1, which logged "Failed to obtain server version. Unable to check
+    # client-server compatibility" on every run. Pinning removes that drift.
+    image: qdrant/qdrant:v1.18.3@sha256:0bd98fa7977f1e75694779359ca4e212822e5a71334e28421182f72f209d5286
+    container_name: malspark-qdrant
+    restart: unless-stopped
+    environment:
+      # Not a `:?` guard: Compose interpolates every service, the ones whose
+      # profile is off as well, so a guard here would stop a stack that never
+      # runs Qdrant. The entrypoint below refuses to start without the key, so
+      # the container restarts and logs the variable to set.
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$QDRANT__SERVICE__API_KEY" ] || { echo "set QDRANT_API_KEY in docker/.env (see README)" >&2; exit 1; }; exec ./entrypoint.sh'
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${QDRANT_PORT:-6333}:6333"
+      - "${BIND_ADDRESS:-127.0.0.1}:6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  # ─────────────────────────────────────────────
+  # MinIO — S3-compatible object storage
+  # ─────────────────────────────────────────────
+  # Built from the pinned upstream release (docker/Dockerfile.minio): MinIO
+  # publishes source only, and the image this stack used to pull is gone from
+  # its registry. The tag here names that release; a volume written by the
+  # release pulled before (RELEASE.2025-09-07T16-13-09Z) is read as it is.
+  minio:
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
+    image: malspark-minio:RELEASE.2025-10-15T17-29-55Z
+    container_name: malspark-minio
+    restart: unless-stopped
+    # No Linux capability and no way to gain one: the server binds 9000 and
+    # 9001, above the privileged ports, and as root it still owns every file
+    # in minio_data, so it needs none (checked on a volume an unconfined run
+    # wrote). It stays root, as docker/Dockerfile.minio says why: moving it to
+    # another id means volume-init rewriting the owner of the whole corpus,
+    # the audit chain's locked heads among it, which is its own change.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in docker/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in docker/.env}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${MINIO_API_PORT:-9000}:9000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    # The server's own liveness endpoint, read with the image's busybox wget.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -────────────────────────────────────────────
+  # Ghidra MCP Headless — a static analyser, optional
+  # -────────────────────────────────────────────
+  # Started (and built from external/ghidra-mcp) under the `ghidra` profile,
+  # which the shipped docker/.env turns on; an operator may take it out. It is
+  # one static analyser among the ones a deployment can attach; nothing waits
+  # for it, and a job whose team needs a provider that is not ready is refused
+  # with the reason (provider_readiness).
+  ghidra-mcp:
+    profiles: [ghidra]
+    build:
+      context: ../external/ghidra-mcp
+      dockerfile: docker/Dockerfile
+      # The Ghidra release the pinned tree's pom.xml builds against, passed here
+      # so the image does not lean on the Dockerfile's default. The patch
+      # scripts/dev/fetch_external.sh applies moves that default to the same
+      # release: change the three together.
+      args:
+        GHIDRA_VERSION: "12.0.4"
+        GHIDRA_DATE: "20260303"
+    image: ghidra-mcp-headless:latest
+    # x86-64 only: Ghidra's release ships no linux_arm_64 decompiler, and
+    # building one (support/buildNatives) needs a compiler toolchain in the
+    # image the external tree builds; an arm64 host runs it emulated.
+    platform: linux/amd64
+    container_name: malspark-ghidra-mcp
+    # `no` keeps a stopped container stopped across a reboot or a daemon
+    # restart, for a host that starts Ghidra only for the runs that need it.
+    restart: ${GHIDRA_RESTART:-unless-stopped}
+    # It opens the sample, so it is held as the backend services are: the
+    # worker's unprivileged ids, no Linux capability and no way to gain one
+    # (X2). The ids are the worker's because the worker writes its sample
+    # mirrors 0700/0600 and this container must read them; it shares nothing
+    # else with the worker (its own process table, mounts and network, and
+    # the mirror read-only), so the shared id opens no file of the worker's
+    # beyond the sample. The image ran as root before; volume-init hands
+    # ghidra_projects to these ids, and HOME and the JVM's user.home point at
+    # /tmp, since the ids have no home in the image.
+    user: "${MALSPARK_UID:-10001}:${MALSPARK_GID:-10001}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Bounds a fork or thread storm from a hostile binary. The JVM runs a
+    # thread per core in its analysis pools, so the bound is far above that.
+    pids_limit: ${GHIDRA_PIDS_LIMIT:-2048}
+    environment:
+      # Not a `:?` guard, for the reason given on Qdrant above. The server
+      # refuses to bind 0.0.0.0 without a token, so an unset one stops this
+      # container and no other. It is the only secret this container holds,
+      # and its own: no platform credential is passed here.
+      GHIDRA_MCP_AUTH_TOKEN: ${GHIDRA_MCP_AUTH_TOKEN:-}
+      GHIDRA_MCP_BIND_ADDRESS: 0.0.0.0
+      GHIDRA_MCP_PORT: 8089
+      # The JVM's options; the image's own default when unset. The heap cap
+      # here and the container limit below move together: see the comment
+      # on mem_limit for how much room off-heap memory needs.
+      JAVA_OPTS: ${GHIDRA_JAVA_OPTS:--Xmx4g -XX:+UseG1GC}
+      # Read by every JVM whatever JAVA_OPTS holds, so an operator's own
+      # options keep a writable home for Ghidra's user settings.
+      JAVA_TOOL_OPTIONS: -Duser.home=/tmp
+      HOME: /tmp
+      # The name Ghidra opens projects as. Empty (the default) is the JVM's
+      # own, which no project relies on: the platform imports each sample
+      # without one. A project created while the image ran as root is owned
+      # by "root", and Ghidra refuses a project owned by another name, so an
+      # operator who opens such projects sets GHIDRA_USER=root.
+      GHIDRA_USER: ${GHIDRA_USER:-}
+    # No route out and none to the platform's stores (X2). `ghidra` is
+    # internal (no gateway at all) and shared only with the API and the
+    # worker, which reach it at http://ghidra-mcp:8089, and with ghidra-port
+    # below, which publishes its port for a worker run on the host; postgres,
+    # redis, minio and qdrant are not on it. An internal network cannot
+    # publish a port, which is why this service publishes none. A deployment
+    # that points Ghidra at a shared Ghidra server elsewhere needs a network
+    # with a route to it.
+    networks:
+      - ghidra
+    # ghidra_projects changes hands before the first start as a non-root user.
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    # A ceiling the kernel enforces, because the JVM's own does not bound the
+    # container. `-Xmx4g` caps the *heap*; Ghidra's database is memory-mapped and
+    # its direct buffers live outside it, so RSS was measured at 5.15 GB while
+    # the heap was nominally capped at 4. With no container limit, a binary whose
+    # analysis is pathological grows until the host runs out and the kernel's OOM
+    # killer picks the largest process — which on a desktop is the editor, not
+    # this container. That happened twice on 2026-08-10/11.
+    #
+    # 6g leaves the 4g heap its room plus off-heap headroom. Past it the
+    # container's own process dies, the HTTP call fails, and the harness records
+    # an error and moves on — which is the behaviour we want from a sample
+    # Ghidra cannot handle. Swap is pinned to the same value so the container
+    # cannot trade the limit for thrashing. GHIDRA_MEM_LIMIT sets both; keep it
+    # about 2g above the heap GHIDRA_JAVA_OPTS gives the JVM.
+    mem_limit: ${GHIDRA_MEM_LIMIT:-6g}
+    memswap_limit: ${GHIDRA_MEM_LIMIT:-6g}
+    volumes:
+      # The right-hand side is Ghidra's declared sample_mount
+      # (core.static.ghidra.sample_mount): change the two together.
+      # The worker writes its mirrors 0700/0600 as MALSPARK_UID, which is why
+      # Ghidra runs as that id (see `user:` above); a Ghidra that runs as
+      # another user needs a group it shares with the worker and mirrors
+      # written 0750/0640 for it.
+      - ../data/samples:/data/samples:ro
+      # nocopy: the image's /projects is not copied into the volume, so the
+      # volume holds only what Ghidra wrote and volume-init handed over.
+      - type: volume
+        source: ghidra_projects
+        target: /projects
+        volume:
+          nocopy: true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8089/check_connection || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # -────────────────────────────────────────────
+  # Ghidra's published port — a relay, under the `ghidra` profile
+  # -────────────────────────────────────────────
+  # ghidra-mcp is on an internal network only, which cannot publish a port.
+  # A worker run on the host reaches Ghidra at http://localhost:8089 through
+  # this relay instead: it forwards bytes to ghidra-mcp:8089 and nothing
+  # else. It opens no sample and mounts nothing; it runs as nobody, with no
+  # capability, no way to gain one and a read-only root. `ghidra-publish` is
+  # a network of its own that nothing else is on, so the published port
+  # gives ghidra-mcp no route to the host, and ghidra-mcp's only network
+  # stays internal.
+  ghidra-port:
+    profiles: [ghidra]
+    image: alpine/socat:1.8.1.3@sha256:603174b77eebaba25ba8f8ebb15e1234d6600409554e95d6fb203fd106150287
+    container_name: malspark-ghidra-port
+    restart: ${GHIDRA_RESTART:-unless-stopped}
+    user: "65534:65534"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    pids_limit: 64
+    mem_limit: 64m
+    command:
+      - tcp-listen:8089,fork,reuseaddr
+      - tcp-connect:ghidra-mcp:8089
+    networks:
+      - ghidra
+      - ghidra-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GHIDRA_MCP_PORT:-8089}:8089"
+
+  # -────────────────────────────────────────────
+  # Identification sidecars — Detect It Easy, ILSpy, GoReSym, each optional
+  # -────────────────────────────────────────────
+  # One analysis program each, served over MCP (services/die-mcp,
+  # services/ilspy-mcp, services/goresym-mcp): Detect It Easy's packer,
+  # compiler and protector names for any file, ILSpy's view of a .NET
+  # assembly, GoReSym's recovery of a Go binary's functions and types. None
+  # runs by default: each starts only under its profile, which the shipped
+  # docker/.env does not turn on, and the platform's built-in server blocks
+  # die, ilspy and goresym ship switched off. To use one, add its profile to
+  # COMPOSE_PROFILES, set its token here, and switch its block on in the
+  # console with the same token as the block's auth_token. Its pack step then
+  # runs and agents are offered its tools; nothing waits for it, and a block
+  # switched on with no container behind it is a step that says it failed.
+  #
+  # Held as x-cli-sidecar says, with the sample directory mounted
+  # read-only at the blocks' declared sample_mount (/data/samples), and on an
+  # internal network of its own (no gateway) shared only with the API and the
+  # worker, which reach it at http://<service>:<port>/mcp. It publishes no
+  # port; its relay below does, for a worker run on the host. The server
+  # refuses to listen without its token, so an unset token stops this
+  # container and no other.
+  #
+  # A memory ceiling the kernel enforces, as Ghidra's is: a machine-safety
+  # limit, not a bound on the analysis. The program's output is read whole,
+  # and a pathological file could otherwise grow the container until the host
+  # runs out. Past it the container's process dies, the call fails and the run
+  # records the failure. Swap is pinned to the same value. DIE_MEM_LIMIT,
+  # ILSPY_MEM_LIMIT and GORESYM_MEM_LIMIT set each (2g, 4g, 2g by default).
+  die-mcp:
+    <<: *cli-sidecar
+    profiles: [die]
+    build:
+      context: ../services
+      dockerfile: die-mcp/Dockerfile
+    image: malspark-die-mcp:3.21
+    # x86-64 only: Detect It Easy 3.21 publishes Linux packages for amd64
+    # alone, and the image installs its amd64 .deb; an arm64 host runs it emulated.
+    platform: linux/amd64
+    container_name: malspark-die-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${DIE_MCP_AUTH_TOKEN:-}
+    mem_limit: ${DIE_MEM_LIMIT:-2g}
+    memswap_limit: ${DIE_MEM_LIMIT:-2g}
+    networks:
+      - die
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: &sidecar-health
+      test: ["CMD", "python3", "-c", "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ['MCP_PORT'])), 5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  die-port:
+    <<: *sidecar-relay
+    profiles: [die]
+    container_name: malspark-die-port
+    command:
+      - tcp-listen:8090,fork,reuseaddr
+      - tcp-connect:die-mcp:8090
+    networks:
+      - die
+      - die-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${DIE_MCP_PORT:-8090}:8090"
+
+  ilspy-mcp:
+    <<: *cli-sidecar
+    profiles: [ilspy]
+    build:
+      context: ../services
+      dockerfile: ilspy-mcp/Dockerfile
+    image: malspark-ilspy-mcp:11.1.0.9782
+    container_name: malspark-ilspy-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${ILSPY_MCP_AUTH_TOKEN:-}
+    mem_limit: ${ILSPY_MEM_LIMIT:-4g}
+    memswap_limit: ${ILSPY_MEM_LIMIT:-4g}
+    networks:
+      - ilspy
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  ilspy-port:
+    <<: *sidecar-relay
+    profiles: [ilspy]
+    container_name: malspark-ilspy-port
+    command:
+      - tcp-listen:8091,fork,reuseaddr
+      - tcp-connect:ilspy-mcp:8091
+    networks:
+      - ilspy
+      - ilspy-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${ILSPY_MCP_PORT:-8091}:8091"
+
+  goresym-mcp:
+    <<: *cli-sidecar
+    profiles: [goresym]
+    build:
+      context: ../services
+      dockerfile: goresym-mcp/Dockerfile
+    image: malspark-goresym-mcp:3.4.1
+    container_name: malspark-goresym-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${GORESYM_MCP_AUTH_TOKEN:-}
+    mem_limit: ${GORESYM_MEM_LIMIT:-2g}
+    memswap_limit: ${GORESYM_MEM_LIMIT:-2g}
+    networks:
+      - goresym
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  goresym-port:
+    <<: *sidecar-relay
+    profiles: [goresym]
+    container_name: malspark-goresym-port
+    command:
+      - tcp-listen:8092,fork,reuseaddr
+      - tcp-connect:goresym-mcp:8092
+    networks:
+      - goresym
+      - goresym-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GORESYM_MCP_PORT:-8092}:8092"
+
+  # -────────────────────────────────────────────
+  # Rule and document sidecars — YARA-X, oletools, webcrack, each optional
+  # -────────────────────────────────────────────
+  # One analysis program each, served over MCP as the identification sidecars
+  # above are (services/yarax-mcp, services/oletools-mcp,
+  # services/webcrack-mcp): YARA-X matching the operator's own YARA rule
+  # files against any file, oletools reading an Office or RTF document's
+  # macros, indicators, embedded objects and DDE links, webcrack rewriting a
+  # JavaScript dropper into readable code. Each is off until its profile is in
+  # COMPOSE_PROFILES, its token set here and its built-in block (yarax,
+  # oletools, webcrack) switched on in the console with that token; held as
+  # x-cli-sidecar says, with the samples read-only at /data/samples and an
+  # internal network of its own, published by a bare relay. None runs what it
+  # reads: YARA-X matches rules, oletools parses (no macro runs), webcrack
+  # rewrites a syntax tree and is handed no sandbox to evaluate anything in.
+  #
+  # yarax-mcp also mounts the operator's rule directory read-only at
+  # /data/rules: data/yara-x-rules, or YARA_X_RULES_DIR. YARAX_MEM_LIMIT,
+  # OLETOOLS_MEM_LIMIT and WEBCRACK_MEM_LIMIT set each memory-and-swap
+  # ceiling (2g each by default), a machine-safety limit as the others are.
+  yarax-mcp:
+    <<: *cli-sidecar
+    profiles: [yarax]
+    build:
+      context: ../services
+      dockerfile: yarax-mcp/Dockerfile
+    image: malspark-yarax-mcp:1.21.0
+    container_name: malspark-yarax-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${YARAX_MCP_AUTH_TOKEN:-}
+    mem_limit: ${YARAX_MEM_LIMIT:-2g}
+    memswap_limit: ${YARAX_MEM_LIMIT:-2g}
+    networks:
+      - yarax
+    volumes:
+      - ../data/samples:/data/samples:ro
+      - ${YARA_X_RULES_DIR:-../data/yara-x-rules}:/data/rules:ro
+    healthcheck: *sidecar-health
+
+  yarax-port:
+    <<: *sidecar-relay
+    profiles: [yarax]
+    container_name: malspark-yarax-port
+    command:
+      - tcp-listen:8093,fork,reuseaddr
+      - tcp-connect:yarax-mcp:8093
+    networks:
+      - yarax
+      - yarax-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${YARAX_MCP_PORT:-8093}:8093"
+
+  oletools-mcp:
+    <<: *cli-sidecar
+    profiles: [oletools]
+    build:
+      context: ../services
+      dockerfile: oletools-mcp/Dockerfile
+    image: malspark-oletools-mcp:0.60.2
+    container_name: malspark-oletools-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${OLETOOLS_MCP_AUTH_TOKEN:-}
+    mem_limit: ${OLETOOLS_MEM_LIMIT:-2g}
+    memswap_limit: ${OLETOOLS_MEM_LIMIT:-2g}
+    networks:
+      - oletools
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  oletools-port:
+    <<: *sidecar-relay
+    profiles: [oletools]
+    container_name: malspark-oletools-port
+    command:
+      - tcp-listen:8094,fork,reuseaddr
+      - tcp-connect:oletools-mcp:8094
+    networks:
+      - oletools
+      - oletools-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${OLETOOLS_MCP_PORT:-8094}:8094"
+
+  webcrack-mcp:
+    <<: *cli-sidecar
+    profiles: [webcrack]
+    build:
+      context: ../services
+      dockerfile: webcrack-mcp/Dockerfile
+    image: malspark-webcrack-mcp:2.16.0
+    container_name: malspark-webcrack-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${WEBCRACK_MCP_AUTH_TOKEN:-}
+    mem_limit: ${WEBCRACK_MEM_LIMIT:-2g}
+    memswap_limit: ${WEBCRACK_MEM_LIMIT:-2g}
+    networks:
+      - webcrack
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  webcrack-port:
+    <<: *sidecar-relay
+    profiles: [webcrack]
+    container_name: malspark-webcrack-port
+    command:
+      - tcp-listen:8095,fork,reuseaddr
+      - tcp-connect:webcrack-mcp:8095
+    networks:
+      - webcrack
+      - webcrack-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEBCRACK_MCP_PORT:-8095}:8095"
+
+  # -────────────────────────────────────────────
+  # Container and Android sidecars — unblob, JADX, each optional
+  # -────────────────────────────────────────────
+  # One analysis program each, served over MCP as the sidecars above are
+  # (services/unblob-mcp, services/jadx-mcp): unblob carving and extracting
+  # every file a container or firmware image holds, JADX decompiling an
+  # Android package's or dex file's bytecode to Java. Each is off until its
+  # profile is in COMPOSE_PROFILES, its token set here and its built-in block
+  # (unblob, jadx) switched on in the console with that token; held as
+  # x-cli-sidecar says, with the samples read-only at /data/samples and an
+  # internal network of its own, published by a bare relay. Neither runs what
+  # it reads: unblob's extractors unpack, JADX decompiles and loads no class.
+  #
+  # unblob writes what it extracts into a directory of its own per call under
+  # /tmp/carved, never beside the sample. Machine-safety bounds, each the
+  # operator's to set: a run stops once the files written pass the larger of
+  # the sample's size and the platform's sample upload bound
+  # (UPLOAD_MAX_BYTES, the console's upload_max_bytes, 100 MiB when unset) or
+  # once it made more than UNBLOB_MAX_ENTRIES entries (100000 when unset); no
+  # one file may pass that byte bound; each directory goes CARVED_KEEP_SECONDS
+  # after it was written (an hour when unset), and the oldest goes first when
+  # a new run would not fit. Its /tmp is a tmpfs of its own, sized below the
+  # memory ceiling (UNBLOB_TMPFS_SIZE, 1536m), so a run that writes past the
+  # last check fills the file system rather than the container's memory.
+  # JADX's /tmp is sized the same way (JADX_TMPFS_SIZE, 1536m) beside a heap of
+  # half the container's memory. UNBLOB_MEM_LIMIT and JADX_MEM_LIMIT set each
+  # memory-and-swap ceiling (2g and 4g by default), a machine-safety limit as
+  # the others are.
+  unblob-mcp:
+    <<: *cli-sidecar
+    profiles: [unblob]
+    build:
+      context: ../services
+      dockerfile: unblob-mcp/Dockerfile
+    image: malspark-unblob-mcp:26.6.4
+    container_name: malspark-unblob-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${UNBLOB_MCP_AUTH_TOKEN:-}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-}
+      CARVED_KEEP_SECONDS: ${CARVED_KEEP_SECONDS:-}
+      UNBLOB_MAX_ENTRIES: ${UNBLOB_MAX_ENTRIES:-}
+    tmpfs:
+      - /tmp:size=${UNBLOB_TMPFS_SIZE:-1536m}
+    mem_limit: ${UNBLOB_MEM_LIMIT:-2g}
+    memswap_limit: ${UNBLOB_MEM_LIMIT:-2g}
+    networks:
+      - unblob
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  unblob-port:
+    <<: *sidecar-relay
+    profiles: [unblob]
+    container_name: malspark-unblob-port
+    command:
+      - tcp-listen:8096,fork,reuseaddr
+      - tcp-connect:unblob-mcp:8096
+    networks:
+      - unblob
+      - unblob-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${UNBLOB_MCP_PORT:-8096}:8096"
+
+  jadx-mcp:
+    <<: *cli-sidecar
+    profiles: [jadx]
+    build:
+      context: ../services
+      dockerfile: jadx-mcp/Dockerfile
+    image: malspark-jadx-mcp:1.5.6
+    container_name: malspark-jadx-mcp
+    environment:
+      MCP_AUTH_TOKEN: ${JADX_MCP_AUTH_TOKEN:-}
+    tmpfs:
+      - /tmp:size=${JADX_TMPFS_SIZE:-1536m}
+    mem_limit: ${JADX_MEM_LIMIT:-4g}
+    memswap_limit: ${JADX_MEM_LIMIT:-4g}
+    networks:
+      - jadx
+    volumes:
+      - ../data/samples:/data/samples:ro
+    healthcheck: *sidecar-health
+
+  jadx-port:
+    <<: *sidecar-relay
+    profiles: [jadx]
+    container_name: malspark-jadx-port
+    command:
+      - tcp-listen:8097,fork,reuseaddr
+      - tcp-connect:jadx-mcp:8097
+    networks:
+      - jadx
+      - jadx-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${JADX_MCP_PORT:-8097}:8097"
+
+  # -────────────────────────────────────────────
+  # Sample readers — the analysis and network servers, each optional
+  # -────────────────────────────────────────────
+  # The platform's own analysis server (services/analysis-mcp: the format
+  # readers, YARA, capa, FLOSS, the UPX unpacker, the byte readings) and its
+  # network server (services/network-mcp: the packet capture readers), in a
+  # container each instead of as children of the worker (X2). Each runs the
+  # worker's own image and source, read-only, with `--http`: streamable HTTP
+  # behind its token. Off until its profile (analysis, network) is in
+  # COMPOSE_PROFILES, its token set here, and its built-in block in the
+  # console pointed at it: transport streamable-http, url
+  # http://analysis-mcp:8098/mcp (http://network-mcp:8099/mcp), the token as
+  # auth_token, sample_mount /data/samples and trusts_served_declaration on: the
+  # server declares its own tools, and a block pointed away from the server it
+  # ships with reads that only once trusted. The worker then copies the
+  # sample under the mount for it, and the triage pack's own readings of the
+  # sample (malspark.tools.readers) and every agent's call to that server run
+  # there. The worker still reads the sample for a few things of its own: its
+  # hashes and routing, and the readings tests/unit/test_sample_reading_guard.py
+  # lists as left for a later change.
+  #
+  # Each job's staging directory in the container's /tmp (capa's and FLOSS's
+  # scratch, the unpacked program, an uploaded capture) is removed when the
+  # job ends: the worker calls the server's release_job with the job's id. A
+  # release that fails leaves it to the server's own sweep once nothing in it
+  # changed for MALSPARK_STAGING_TTL_HOURS (24 h unless set); it counts against
+  # the tmpfs, and so against the memory ceiling, until then. Size the tmpfs
+  # for the jobs that run at once, with room for a release that failed.
+  #
+  # Held as x-cli-sidecar says, on the backend image's account: no
+  # capability and no way to gain one, a pids limit, a read-only root whose
+  # only writable place is its /tmp, a tmpfs sized below its memory ceiling
+  # where each job's staging directory goes (capa's and FLOSS's scratch, what
+  # the unpacker writes), the samples read-only at /data/samples, an internal
+  # network of its own, and no platform credential: its only secret is its own
+  # token. A bare relay publishes its port for a worker run on the host.
+  # ANALYSIS_MEM_LIMIT and NETWORK_MEM_LIMIT set each memory-and-swap ceiling
+  # (8g and 2g by default, the analysis server's room for capa and FLOSS's
+  # 4 GiB address space beside its tmpfs), ANALYSIS_TMPFS_SIZE and
+  # NETWORK_TMPFS_SIZE each /tmp (2g and 512m).
+  analysis-mcp:
+    <<: *backend-image
+    profiles: [analysis]
+    container_name: malspark-analysis-mcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=${ANALYSIS_TMPFS_SIZE:-2g}
+    pids_limit: 512
+    working_dir: /app/services/analysis-mcp
+    command: ["python", "server.py", "--http"]
+    environment: &reader-environment
+      MCP_AUTH_TOKEN: ${ANALYSIS_MCP_AUTH_TOKEN:-}
+      MCP_BIND_ADDRESS: 0.0.0.0
+      MCP_PORT: "8098"
+      MALSPARK_SAMPLE_ROOTS: /data/samples
+      HOME: /tmp
+    mem_limit: ${ANALYSIS_MEM_LIMIT:-8g}
+    memswap_limit: ${ANALYSIS_MEM_LIMIT:-8g}
+    networks:
+      - analysis
+    # The worker's own source and data, read-only, so the server runs the
+    # readings the worker would; then the samples, read-only, at the mount
+    # its block declares.
+    volumes: &reader-volumes
+      - ../src:/app/src:ro
+      - ../services:/app/services:ro
+      - ../data:/app/data:ro
+      - ../data/samples:/data/samples:ro
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    healthcheck: *sidecar-health
+
+  analysis-port:
+    <<: *sidecar-relay
+    profiles: [analysis]
+    container_name: malspark-analysis-port
+    command:
+      - tcp-listen:8098,fork,reuseaddr
+      - tcp-connect:analysis-mcp:8098
+    networks:
+      - analysis
+      - analysis-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${ANALYSIS_MCP_PORT:-8098}:8098"
+
+  network-mcp:
+    <<: *backend-image
+    profiles: [network]
+    container_name: malspark-network-mcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=${NETWORK_TMPFS_SIZE:-512m}
+    pids_limit: 256
+    working_dir: /app/services/network-mcp
+    command: ["python", "server.py", "--http"]
+    environment:
+      <<: *reader-environment
+      MCP_AUTH_TOKEN: ${NETWORK_MCP_AUTH_TOKEN:-}
+      MCP_PORT: "8099"
+    mem_limit: ${NETWORK_MEM_LIMIT:-2g}
+    memswap_limit: ${NETWORK_MEM_LIMIT:-2g}
+    networks:
+      - network
+    volumes: *reader-volumes
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    healthcheck: *sidecar-health
+
+  network-port:
+    <<: *sidecar-relay
+    profiles: [network]
+    container_name: malspark-network-port
+    command:
+      - tcp-listen:8099,fork,reuseaddr
+      - tcp-connect:network-mcp:8099
+    networks:
+      - network
+      - network-publish
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${NETWORK_MCP_PORT:-8099}:8099"
+
+  # -────────────────────────────────────────────
+  # Volume ownership — one-shot, before api, worker and Ghidra
+  # -────────────────────────────────────────────
+  # The backend services and Ghidra used to run as root, so an existing
+  # deployment's sample mirror, upload staging, ATT&CK cache and Ghidra
+  # projects are owned by root, and the unprivileged services could not write
+  # them. This hands the entries of those four that root owns, and nothing
+  # else, to MALSPARK_UID:MALSPARK_GID. It never
+  # takes a file from anyone else: an entry owned by neither root nor that id
+  # stops it, before it has changed anything, with the id to set, and the stack
+  # does not start. It changes ownership only (chown, never content or mode),
+  # never through a symbolic link and never past the mount, so a second run
+  # changes nothing, and executes nothing it finds. It runs as root with the
+  # one capability chown needs and the one that lets it enter the 0700 work
+  # directories, with no network, and exits.
+  volume-init:
+    <<: *backend-image
+    container_name: malspark-volume-init
+    restart: "no"
+    user: "0:0"
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+    network_mode: none
+    environment:
+      MALSPARK_UID: ${MALSPARK_UID:-10001}
+      MALSPARK_GID: ${MALSPARK_GID:-10001}
+    # Each target names its source after /own/, which is how a refusal names it.
+    volumes:
+      - ../data/samples:/own/data/samples
+      - ../data/uploads:/own/data/uploads
+      - attck_cache:/own/attck_cache
+      - ghidra_projects:/own/ghidra_projects
+    command:
+      - /bin/sh
+      - -euc
+      - |
+        for id in "$$MALSPARK_UID" "$$MALSPARK_GID"; do
+          case "$$id" in ''|*[!0-9]*) id=0;; esac
+          if [ "$$id" -eq 0 ]; then
+            echo "volume-init: MALSPARK_UID and MALSPARK_GID must be non-zero numbers" >&2
+            exit 1
+          fi
+        done
+        dirs="/own/data/samples /own/data/uploads /own/attck_cache /own/ghidra_projects"
+        for dir in $$dirs; do
+          owner=$$(find "$$dir" -xdev ! -uid 0 ! -uid "$$MALSPARK_UID" -printf '%U\n' -quit)
+          if [ -n "$$owner" ]; then
+            echo "volume-init: $${dir#/own/} is owned by uid $$owner;" \
+              "set MALSPARK_UID/MALSPARK_GID=$$owner in docker/.env" >&2
+            exit 1
+          fi
+          group=$$(find "$$dir" -xdev ! -gid 0 ! -gid "$$MALSPARK_GID" -printf '%G\n' -quit)
+          if [ -n "$$group" ]; then
+            echo "volume-init: $${dir#/own/} is owned by gid $$group;" \
+              "set MALSPARK_GID=$$group in docker/.env" >&2
+            exit 1
+          fi
+        done
+        for dir in $$dirs; do
+          find "$$dir" -xdev \( -uid 0 -o -gid 0 \) -exec chown -h "$$MALSPARK_UID:$$MALSPARK_GID" {} +
+        done
+
+  # -────────────────────────────────────────────
+  # Migrations — one-shot Alembic upgrade, before api and worker
+  # -────────────────────────────────────────────
+  # A fresh stack has an empty database, and the API does not migrate on
+  # startup (RUN_MIGRATIONS_ON_STARTUP stays false: a multi-replica deployment
+  # must not have every replica racing the same upgrade). Without this step no
+  # table the API reads exists and every request fails until someone migrates
+  # by hand. Runs to completion once; api and worker wait for its exit code.
+  migrate:
+    <<: *backend-image
+    container_name: malspark-migrate
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-malspark}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in docker/.env (see README)}@postgres:5432/${POSTGRES_DB:-malspark}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in docker/.env}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?set SETTINGS_ENCRYPTION_KEY in docker/.env}
+      # Retired; read once into core.validation.attck_refresh_days by the
+      # revision that retired it, when docker/.env still sets it.
+      MALSPARK_ATTCK_MAX_AGE_DAYS: ${MALSPARK_ATTCK_MAX_AGE_DAYS:-}
+    volumes:
+      - ../src:/app/src:ro
+      - ../apps:/app/apps:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      uv run --directory apps/api alembic upgrade head
+
+  # -────────────────────────────────────────────
+  # Backend API — FastAPI application server
+  # -────────────────────────────────────────────
+  backend-api:
+    <<: *backend-image
+    container_name: malspark-api
+    restart: unless-stopped
+    # Bootstrap contract only (apps/api/app/bootstrap.py) — every other
+    # application setting (LLM provider, sandbox, static analyst, tool
+    # servers, Qdrant access, rate limits, ...) lives in the settings store
+    # and is edited from Settings -> Configuration, not passed as env.
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-malspark}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in docker/.env (see README)}@postgres:5432/${POSTGRES_DB:-malspark}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in docker/.env}@redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      # Empty when unset: the API then uses its default bucket, or the bucket of
+      # a deployment started before the product's rename where that is the one
+      # holding the data (app.services.object_store.bucket).
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in docker/.env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in docker/.env}
+      # The audit chain's anchor outside the database (bootstrap.env.example):
+      # unset keeps the chain checked against its database head only.
+      AUDIT_ANCHOR: ${AUDIT_ANCHOR:-}
+      AUDIT_ANCHOR_DATABASE_URL: ${AUDIT_ANCHOR_DATABASE_URL:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in docker/.env}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?set SETTINGS_ENCRYPTION_KEY in docker/.env}
+      SAMPLES_DIR: data/samples
+      UPLOAD_TEMP_DIR: data/uploads/.tmp
+      # This stack runs the enrichment-worker service below, so an enrichment
+      # is queued for it rather than for the analysis worker's single slot.
+      # It is the setting's *default*, not an override: an operator who saves
+      # api.enrichment_dedicated_worker in the console still wins. A
+      # deployment that drops that service drops this line with it, or its
+      # enrichments sit in a queue nobody reads — the status endpoint and the
+      # worker's own startup warning both say so when that happens.
+      ENRICHMENT_DEDICATED_WORKER: "true"
+      RUN_MIGRATIONS_ON_STARTUP: ${RUN_MIGRATIONS_ON_STARTUP:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}
+      # APISettings.cookie_secure is bool | None; an empty string fails
+      # pydantic validation outright (env_ignore_empty defaults to False), so
+      # this must always resolve to a real boolean, never "".
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    # F8 (2026-07-05): on Linux ``host.docker.internal`` does not resolve
+    # unless mapped to the host gateway (Docker Desktop on Win/Mac provides
+    # it natively, where this is a harmless no-op). Lets the container reach
+    # a host llama-server or sandbox at host.docker.internal:<port>, when the
+    # settings store's LLM/sandbox URLs point there.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # `default` as before; `ghidra` to reach Ghidra, which is on no other
+    # network these services share (see ghidra-mcp), `die`, `ilspy`,
+    # `goresym`, `yarax`, `oletools`, `webcrack`, `unblob` and `jadx` to reach
+    # the sidecars of one analysis program each the same way, and `analysis`
+    # and `network` the sample readers.
+    networks:
+      - default
+      - ghidra
+      - die
+      - ilspy
+      - goresym
+      - yarax
+      - oletools
+      - webcrack
+      - unblob
+      - jadx
+      - analysis
+      - network
+    # The source trees are read-only: a process in this container that opens
+    # hostile bytes cannot plant code the API or a later worker would run, or
+    # change the host's working tree. data/ is read-only as well (its rule sets
+    # and reference tables are only read); only the sample mirrors and the
+    # upload staging under it are writable. The development overlay mounts the
+    # sources writable.
+    volumes:
+      - ../src:/app/src:ro
+      - ../apps:/app/apps:ro
+      - ../data:/app/data:ro
+      - ../data/samples:/app/data/samples
+      - ../data/uploads:/app/data/uploads
+      - ../tests:/app/tests:ro
+      - ../services:/app/services:ro
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # The worker waits on this: the healthcheck gates it on an API that has
+    # finished its startup, so a job is never taken while the settings store
+    # and its caches are still coming up.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # No --reload here: a reload runs whatever Python lands under /app. The
+    # development overlay turns it back on.
+    command: >
+      uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  # -────────────────────────────────────────────
+  # Backend Worker — ARQ background task runner
+  # -────────────────────────────────────────────
+  backend-worker:
+    <<: *backend-image
+    container_name: malspark-worker
+    restart: unless-stopped
+    # Bootstrap contract only (apps/api/app/bootstrap.py, shared with the
+    # API) — LLM provider, sandbox, static analyst and Qdrant access are
+    # application settings, read from the settings store at job start, not
+    # passed as env. The allocator/embedding knobs below are process-level
+    # tuning outside the settings catalog and stay here.
+    #
+    # Staging is deliberately not named here. What the tool sidecars stage —
+    # uploads, carved payloads and the sandbox captures they are pointed at —
+    # goes into this container's own temp directory, one directory per job
+    # (`/tmp/malspark-analysis-mcp/job-<id>/`), removed when the job ends and
+    # swept on a TTL after that. It is live malware, so it is left on the
+    # container's writable layer rather than put on a named volume where it
+    # would outlive the container. An operator who does want it elsewhere sets
+    # the analysis and network servers' MALSPARK_STAGING_DIR in the console; the
+    # per-job directory inside it is composed by the worker and is not a
+    # setting (see apps/docs/content/docs/configuration.mdx).
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-malspark}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in docker/.env (see README)}@postgres:5432/${POSTGRES_DB:-malspark}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in docker/.env}@redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      # Empty when unset: the API then uses its default bucket, or the bucket of
+      # a deployment started before the product's rename where that is the one
+      # holding the data (app.services.object_store.bucket).
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in docker/.env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in docker/.env}
+      # The audit chain's anchor outside the database (bootstrap.env.example):
+      # unset keeps the chain checked against its database head only.
+      AUDIT_ANCHOR: ${AUDIT_ANCHOR:-}
+      AUDIT_ANCHOR_DATABASE_URL: ${AUDIT_ANCHOR_DATABASE_URL:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in docker/.env}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?set SETTINGS_ENCRYPTION_KEY in docker/.env}
+      SAMPLES_DIR: data/samples
+      UPLOAD_TEMP_DIR: data/uploads/.tmp
+      # This stack runs the enrichment-worker service below, so an enrichment
+      # is queued for it rather than for the analysis worker's single slot.
+      # It is the setting's *default*, not an override: an operator who saves
+      # api.enrichment_dedicated_worker in the console still wins. A
+      # deployment that drops that service drops this line with it, or its
+      # enrichments sit in a queue nobody reads — the status endpoint and the
+      # worker's own startup warning both say so when that happens.
+      ENRICHMENT_DEDICATED_WORKER: "true"
+      # glibc allocator (2026-07-26 memory audit). The image is python:3.13-slim
+      # (glibc) and the host has 32 cores, so the default arena cap is 8 x ncores
+      # = 256 arenas of 64 MB each. This process is genuinely multi-threaded —
+      # the arq loop, the persistent agent loop, LangGraph's node threads and
+      # asyncio's to_thread executor — which is the textbook shape for RSS that
+      # climbs and never returns even when nothing is retained. Capping arenas
+      # and lowering the trim threshold costs throughput only under malloc
+      # contention, and this workload waits on an LLM. Revert by deleting both
+      # lines; ``memprobe`` reports whether they helped.
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "134217728"
+      # Ask the allocator to return freed heap at each job boundary, and report
+      # how much came back — the reading that distinguishes fragmentation from
+      # retention. Cheap; leave it on.
+      MALSPARK_MALLOC_TRIM: "1"
+      WORKER_RSS_RESTART_MB: ${WORKER_RSS_RESTART_MB:-6000}
+      # onnxruntime sizes its CPU arena from the host core count. Left alone on
+      # a 32-core box, embedding the 697 ATT&CK technique texts reserved 8.3 GB
+      # and was OOM-killed; at these values the same work peaks near 1.3 GB.
+      # See ``src/malspark/memory/embeddings.py`` for the measurements. Raise them
+      # on a host with memory to spare — the cost is only build time.
+      MALSPARK_EMBED_THREADS: ${MALSPARK_EMBED_THREADS:-2}
+      MALSPARK_EMBED_BATCH: ${MALSPARK_EMBED_BATCH:-32}
+    # F8 (2026-07-05): resolve host.docker.internal on Linux (see backend-api).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # As on the API: `ghidra` is how the worker reaches Ghidra, `die`,
+    # `ilspy`, `goresym`, `yarax`, `oletools`, `webcrack`, `unblob` and `jadx`
+    # the sidecars of one analysis program each, and `analysis` and `network`
+    # the sample readers.
+    networks:
+      - default
+      - ghidra
+      - die
+      - ilspy
+      - goresym
+      - yarax
+      - oletools
+      - webcrack
+      - unblob
+      - jadx
+      - analysis
+      - network
+    # Hard ceiling (2026-07-26). One analysis took this process from 3.4 GB to
+    # 8.5 GB and never gave it back; two in a row exhausted a 30 GB host that
+    # also runs a ~15 GB llama-server, and the machine locked up. The graceful
+    # path is ``after_job_end`` in WorkerSettings, which exits between jobs; this
+    # is what catches a single job that runs away mid-flight. The kernel kills
+    # only this container, ``restart: unless-stopped`` brings it back, and the
+    # startup orphan sweep repairs the job row it was holding.
+    mem_limit: 8g
+    memswap_limit: 8g
+    # Read-only sources and data, as on the API (see there).
+    volumes:
+      - ../src:/app/src:ro
+      - ../apps:/app/apps:ro
+      - ../data:/app/data:ro
+      - ../data/samples:/app/data/samples
+      - ../data/uploads:/app/data/uploads
+      - ../tests:/app/tests:ro
+      - ../services:/app/services:ro
+      # Derived caches, not source data — but expensive enough that losing them
+      # is a production problem rather than a warm-up. Two things live here: the
+      # 40 MB ATT&CK STIX bundle (re-downloaded from MITRE when absent), and the
+      # ATT&CK embedding cache, whose absence costs the judge node +1.3 GB of
+      # resident memory and 105 s on the first analysis — measured 2026-07-28.
+      # Without this volume both are rebuilt on every container recreation,
+      # because HOME is in the container's writable layer and a rebuild
+      # discards it. The volume keeps its name from when the worker ran as
+      # root and mounted it at /root/.cache/malspark; volume-init hands it over.
+      - attck_cache:/home/malspark/.cache/malspark
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      backend-api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      uv run arq app.worker.analysis_worker.WorkerSettings
+    # How long ``docker stop`` waits after SIGTERM before it kills the worker:
+    # the sum of the worker's own shutdown bounds (``shutdown_budget_seconds``
+    # in analysis_worker.py, held to this value by a test) — the pipeline's
+    # stop grace, keeping the stopped run (its partial report and run summary;
+    # measured at about 0.1 s of work on run 7's 342-entry ledger and 2.1 MB
+    # report, plus one commit), the job teardown, the two connections and the
+    # exit guard: 10 + 10 + 60 + 2 × 10 + 10. Docker's default of 10 s killed
+    # the worker before the stop could be recorded.
+    stop_grace_period: 110s
+
+  # -────────────────────────────────────────────
+  # Enrichment worker — ARQ, the post-verdict reputation lookups
+  # -────────────────────────────────────────────
+  # A second process on a queue of its own (``arq:queue:enrichment``). The
+  # analysis worker runs one job at a time because two analyses would share one
+  # model and one memory budget; an enrichment waits on somebody else's HTTP
+  # and needs none of that, and while it shared the queue it spent 452 s of a
+  # measured run holding the slot the next analysis was waiting for.
+  #
+  # Cheap to run: no pipeline, no sample download, no model. Two jobs at a time
+  # (``ENRICHMENT_MAX_JOBS``), because they share one VirusTotal key and one
+  # AbuseIPDB key and those providers rate-limit per key.
+  #
+  # Dropping this service means dropping ``ENRICHMENT_DEDICATED_WORKER`` from
+  # backend-api and backend-worker above with it: without the service, that
+  # line queues enrichments where nothing reads them. The setting ships off, so
+  # a deployment that never adds either keeps one process and runs the
+  # enrichment between analyses.
+  enrichment-worker:
+    <<: *backend-image
+    container_name: malspark-enrichment-worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-malspark}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in docker/.env (see README)}@postgres:5432/${POSTGRES_DB:-malspark}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in docker/.env}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in docker/.env}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?set SETTINGS_ENCRYPTION_KEY in docker/.env}
+      MINIO_ENDPOINT: minio:9000
+      # Empty when unset: the API then uses its default bucket, or the bucket of
+      # a deployment started before the product's rename where that is the one
+      # holding the data (app.services.object_store.bucket).
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in docker/.env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in docker/.env}
+      # The audit chain's anchor outside the database (bootstrap.env.example):
+      # unset keeps the chain checked against its database head only.
+      AUDIT_ANCHOR: ${AUDIT_ANCHOR:-}
+      AUDIT_ANCHOR_DATABASE_URL: ${AUDIT_ANCHOR_DATABASE_URL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 2g
+    # The trees a stdio server's command, working directory or arguments may
+    # live in, mounted as backend-api mounts them: a console trust grant is
+    # recorded with the files its launch resolves to there, and holds here
+    # only where they resolve alike. The sample and upload directories are
+    # seen read-only through ../data; this service writes neither.
+    volumes:
+      - ../src:/app/src:ro
+      - ../apps:/app/apps:ro
+      - ../data:/app/data:ro
+      - ../tests:/app/tests:ro
+      - ../services:/app/services:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      uv run arq app.worker.enrich_worker.EnrichmentWorkerSettings
+
+  # -────────────────────────────────────────────
+  # Frontend — Next.js UI application
+  # -────────────────────────────────────────────
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_WS_URL: ws://localhost:8000
+        # Audit 2026-07-26 (K3): NEXT_PUBLIC_* values are baked at build time,
+        # and a developer's apps/web/.env.local used to leak `true` into the
+        # bundle, silently disabling authentication for every visitor.
+        # .dockerignore now excludes that file, and the value must be an
+        # explicit, deliberate choice — defaulting to SECURE. Set
+        # NEXT_PUBLIC_AUTH_DISABLED=true in .env only for a local dev stack.
+        NEXT_PUBLIC_AUTH_DISABLED: "${NEXT_PUBLIC_AUTH_DISABLED:-false}"
+    container_name: malspark-frontend
+    restart: unless-stopped
+    # The image runs as its unprivileged ``node`` user (Dockerfile.frontend),
+    # which needs no capability and gains none.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - backend-api
+
+# The networks of a container that opens the sample (X2). `default` is the
+# project's own network, which every other service is on.
+networks:
+  # No gateway: what is on it reaches only what else is on it.
+  ghidra:
+    internal: true
+  # The relay's side for Ghidra's published port; nothing else is on it.
+  ghidra-publish:
+    driver: bridge
+  # Each identification sidecar's own, as `ghidra` is, and its relay's side.
+  die:
+    internal: true
+  die-publish:
+    driver: bridge
+  ilspy:
+    internal: true
+  ilspy-publish:
+    driver: bridge
+  goresym:
+    internal: true
+  goresym-publish:
+    driver: bridge
+  # The rule and document sidecars' own, the same way.
+  yarax:
+    internal: true
+  yarax-publish:
+    driver: bridge
+  oletools:
+    internal: true
+  oletools-publish:
+    driver: bridge
+  webcrack:
+    internal: true
+  webcrack-publish:
+    driver: bridge
+  # The container and Android sidecars' own, the same way.
+  unblob:
+    internal: true
+  unblob-publish:
+    driver: bridge
+  jadx:
+    internal: true
+  jadx-publish:
+    driver: bridge
+  # The sample readers' own, the same way.
+  analysis:
+    internal: true
+  analysis-publish:
+    driver: bridge
+  network:
+    internal: true
+  network-publish:
+    driver: bridge
+
+volumes:
+  pgdata:
+    driver: local
+  redis_data:
+    driver: local
+  qdrant_data:
+    driver: local
+  minio_data:
+    driver: local
+  ghidra_projects:
+    driver: local
+  attck_cache:
+    driver: local

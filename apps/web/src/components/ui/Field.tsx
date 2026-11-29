@@ -1,0 +1,29 @@
+/* Shared label/value pair used by the report detail tabs.
+ *
+ * IDENTITY and ATTRIBUTION each carried their own copy; the ATTRIBUTION one
+ * was a superset (it accepts
+ * `valueClassName` so an ungrounded family can render muted + struck through).
+ * That superset is kept here as the single definition.
+ */
+export default function Field({
+  label,
+  value,
+  valueClassName,
+}: {
+  label: string;
+  value: string;
+  valueClassName?: string;
+}) {
+  return (
+    <div>
+      <div className="text-xs text-text-muted mb-1">
+        {label}
+      </div>
+      <div
+        className={`text-sm text-text-primary break-all ${valueClassName ?? ""}`}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}

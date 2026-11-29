@@ -1,0 +1,123 @@
+{
+  "sandbox_api_calls": {
+    "apis": [
+      {
+        "api": "NtCreateFile",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": "1",
+        "process_count": 1,
+        "processes": [
+          "loader.exe"
+        ]
+      },
+      {
+        "api": "NtWriteFile",
+        "count": 1,
+        "dll": null,
+        "first_args": "",
+        "first_seen": "2",
+        "process_count": 1,
+        "processes": [
+          "loader.exe"
+        ]
+      }
+    ],
+    "total": 2
+  },
+  "sandbox_dropped_files": {
+    "dropped": [
+      {
+        "name": "svc.exe",
+        "path": "",
+        "sha256": "0f",
+        "size": 2048,
+        "type": null
+      }
+    ],
+    "total": 1
+  },
+  "sandbox_mutexes": {
+    "mutexes": [],
+    "total": 0
+  },
+  "sandbox_network": {
+    "absent": [
+      "network.hosts",
+      "network.http",
+      "network.udp",
+      "network.domains"
+    ],
+    "dns": [
+      {
+        "answers": [
+          "185.220.101.42"
+        ],
+        "request": "telemetry-sync-71ad.net",
+        "type": "A"
+      }
+    ],
+    "icmp": [],
+    "statement": "The report does not hold this part, so whether there was any is not known. This is not the same as none.",
+    "tcp": [
+      {
+        "dport": 443,
+        "dst": "185.220.101.42"
+      }
+    ],
+    "tls": []
+  },
+  "sandbox_processes": {
+    "processes": [
+      {
+        "call_count": 2,
+        "command_line": "loader.exe /q",
+        "first_seen": "",
+        "name": "loader.exe",
+        "pid": 100,
+        "ppid": 4
+      },
+      {
+        "call_count": 0,
+        "command_line": "svc.exe",
+        "first_seen": "",
+        "name": "svc.exe",
+        "pid": 101,
+        "ppid": 100
+      }
+    ],
+    "total": 2
+  },
+  "sandbox_registry_ops": {
+    "registry": [
+      {
+        "key": "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\svc",
+        "operation": "access",
+        "value": null
+      }
+    ],
+    "total": 1
+  },
+  "sandbox_services_and_tasks": {
+    "commands": [],
+    "services": [],
+    "tasks": [],
+    "total": 0
+  },
+  "sandbox_signatures": {
+    "signatures": [
+      {
+        "confidence": null,
+        "description": "Writes a Run key",
+        "name": "persistence_run_key",
+        "references": [],
+        "severity": 3,
+        "technique_ids": [
+          "T1547.001"
+        ]
+      }
+    ],
+    "total": 1
+  }
+}
