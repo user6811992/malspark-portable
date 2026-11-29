@@ -15,6 +15,8 @@ Runs the full pipeline with fixture data (no LLM, no tools).
 ## GGUF trojan check (before analysis)
 ```bash
 gguf-radar scan ./model.gguf
+# or use the intake gate wrapper:
+python scripts/gguf_intake_gate.py ./model.gguf   # exit 0=CLEAN, 1=blocked, 2=error
 ```
 Detects chat-template poisoning and bytes appended after the last tensor.
 

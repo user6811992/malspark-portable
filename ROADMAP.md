@@ -28,6 +28,10 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
   drop-in scanner). License compatible (MIT).
 - **Root0ne/gguf-radar** (see ROADMAP high-value) — primary GGUF trojan scanner.
 
+## Done (recent)
+
+- **gguf_intake_gate.py** — pre-analysis GGUF trojan scanner wrapper (exit 0=CLEAN, 1=blocked, 2=error). Tested on Windows.
+
 ## High value / next
 
 1. **PyInstaller bundle** — single-file Windows exe with Python + deps + tool paths baked in.
