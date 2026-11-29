@@ -15,6 +15,19 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - Docs: PORTABLE.md, .env.portable.example, portable CI workflow.
 - Machine RAT scan: clean.
 
+## Complementary tools (to integrate / watch)
+
+- **ProtectAI/modelscan** (Apache-2.0, 802★) — ML model security scanner for
+  serialization attacks (pickle, PyTorch, etc.). Complements our GGUF focus:
+  covers non-GGUF model formats. Candidate intake scanner alongside gguf-radar.
+  Feasibility: high (pip-installable, Python 3.9+). License compatible (Apache-2.0).
+- **oss-slu/mithridatium** (MIT) — research framework for detecting backdoors and
+  data poisoning in pretrained models (MMBD, FreeEagle, etc.). Conceptually
+  relevant for model-integrity checks beyond file-level trojans; heavier
+  (needs PyTorch + training). Feasibility: medium (research-grade, not a
+  drop-in scanner). License compatible (MIT).
+- **Root0ne/gguf-radar** (see ROADMAP high-value) — primary GGUF trojan scanner.
+
 ## High value / next
 
 1. **PyInstaller bundle** — single-file Windows exe with Python + deps + tool paths baked in.

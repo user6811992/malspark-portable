@@ -17,3 +17,12 @@ Runs the full pipeline with fixture data (no LLM, no tools).
 gguf-radar scan ./model.gguf
 ```
 Detects chat-template poisoning and bytes appended after the last tensor.
+
+## Other model formats
+For non-GGUF models (pickle, PyTorch, etc.), use ProtectAI's `modelscan`:
+```bash
+pip install modelscan
+modelscan -p ./model.pkl
+```
+For backdoor/data-poisoning detection in pretrained weights, see oss-slu/mithridatium
+(research-grade, requires PyTorch).
