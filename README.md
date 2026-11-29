@@ -1,3 +1,5 @@
+> **Portable fork** of [Root0ne/Malspark](https://github.com/Root0ne/Malspark). Adds Windows portability, Python 3.13/3.15 compatibility, per-file scanning, FLOSS + gguf-radar integration, and a no-Docker quick start. Upstream sync runs daily. See [PORTABLE.md](PORTABLE.md) and [ROADMAP.md](ROADMAP.md).
+
 <p align="center">
   <img src="apps/docs/public/assets/logo.svg" alt="Malspark" width="112">
 </p>

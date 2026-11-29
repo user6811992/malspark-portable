@@ -1,0 +1,41 @@
+# Roadmap
+
+Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
+
+## Done
+
+- Private fork of Root0ne/Malspark (MIT) + release v0.1.0-portable.
+- Relaxed Python upper bound (`>=3.13`, was `<3.14`) for 3.13/3.15.
+- Per-file scan: `malspark scan <path>` auto-hashes; `analyze` accepts optional hash with `--sample`.
+- Windows portability: optional `resource` module, SIGKILL fallback, msvcrt libc in `ctype_locale`.
+- Accepted Windows FLOSS binary hash; FLOSS installed and verified (v3.1.1).
+- gguf-radar installed and verified on Windows (v0.1.4); clean on tested models.
+- Collaborator invited (AiGoesBurr, push).
+- Automations: daily upstream sync, weekly intel watch (Malspark blog + gguf-radar + releases).
+- Docs: PORTABLE.md, .env.portable.example, portable CI workflow.
+- Machine RAT scan: clean.
+
+## High value / next
+
+1. **PyInstaller bundle** — single-file Windows exe with Python + deps + tool paths baked in.
+2. **gguf-radar integration** — call it from Malspark's triage (or a `malspark gguf-scan` subcommand) so trojan detection is automatic.
+3. **Model intake gate** — block analysis when gguf-radar reports MALICIOUS/SUSPICIOUS.
+4. **Known-malicious test fixture** — validate detection in CI using gguf-radar's test corpus (not real malware).
+5. **PyInstaller + embedded FLOSS/gguf-radar** — fully offline portable package.
+6. **README rewrite** — fork-specific front page while keeping upstream content reachable.
+7. **CONTRIBUTING.md** for the fork (dev setup, PR flow, portability rules).
+8. **Release automation** — build + attach portable zip to GitHub releases.
+9. **Linux/macOS verification** — run the portable flow on those platforms.
+10. **trojan repair tooling** — `gguf-radar sanitize` wrapper + verification.
+
+## Watching (automated)
+
+- Root0ne/Malspark upstream: daily sync (features, heuristics, additions).
+- Malspark blog, gguf-radar, Malspark releases: weekly intel check.
+
+## Known limitations
+
+- Dynamic sandbox (CAPE/Triage) needs a real backend or cloud creds; mock by default.
+- Static analysis (ghidra) degrades without a running MCP server.
+- 9B+ models are slow on CPU-only machines; use GPU offload (`-ngl`) when available.
+- Python 3.15 not fully validated (baseline is 3.13).
