@@ -1397,9 +1397,9 @@ def run_disclosure(
             addressed=settings_hosts(settings),
         )
     except Exception as exc:  # noqa: BLE001 — an absent block is right; a guessed one is not
-        from malspark.core.logger import logger
-
         import traceback
+
+        from malspark.core.logger import logger
 
         logger.warning(
             "disclosure: the run's disclosure block was not built (%s): %s\n%s",
