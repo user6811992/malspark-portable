@@ -54,6 +54,22 @@ _pinned: list[str | None] = []
 
 def _libc() -> Any:
     """The C library this process runs with."""
+    if sys.platform == "win32":
+        # Windows has no single libc to load by name; the CRT carries tolower.
+        for name in ("msvcrt", "ucrtbase"):
+            try:
+                return ctypes.CDLL(name)
+            except OSError:
+                continue
+        # Fall back to a tiny shim so callers never crash on this platform.
+        class _Shim:
+            @staticmethod
+            def tolower(value: int) -> int:
+                if 65 <= value <= 90:
+                    return value + 32
+                return value
+
+        return _Shim()
     try:
         return ctypes.CDLL(None)
     except OSError:  # a platform where the running program exports no libc symbols

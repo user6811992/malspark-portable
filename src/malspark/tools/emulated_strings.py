@@ -44,7 +44,10 @@ import json
 import os
 import platform
 import re
-import resource
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
 import shutil
 import signal
 import subprocess
@@ -176,7 +179,10 @@ _SCRATCH_DIRECTORY = "floss"
 # How a child that ran out of address space ends: Python's MemoryError, or a
 # signal from a native allocation that failed (SIGABRT, SIGSEGV) or from the
 # kernel (SIGKILL).
-_KILLED_BY = frozenset({-signal.SIGABRT, -signal.SIGSEGV, -signal.SIGKILL})
+_SIGKILL = getattr(signal, "SIGKILL", None)
+_KILLED_BY = frozenset(
+    {-signal.SIGABRT, -signal.SIGSEGV} | ({-_SIGKILL} if _SIGKILL is not None else set())
+)
 _OUT_OF_MEMORY_WORDS = ("MemoryError", "Cannot allocate memory", "std::bad_alloc")
 
 Runner = Callable[[Sequence[str], float | None], "subprocess.CompletedProcess[str]"]
@@ -400,6 +406,8 @@ def _limit_address_space(pid: int) -> bool:
     running Python in the fork. Whether the cap was set is returned and never
     raised: the child is tracked and its group killed either way.
     """
+    if resource is None:
+        return False
     prlimit = getattr(resource, "prlimit", None)
     if prlimit is None:
         return False
@@ -532,8 +540,11 @@ def _spawn(
     except subprocess.TimeoutExpired:
         # The standalone build is a bootloader and the interpreter it starts;
         # the group is what holds both.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError, AttributeError, OSError):
+            if _SIGKILL is not None and hasattr(os, "killpg"):
+                os.killpg(process.pid, _SIGKILL)
+            else:
+                process.kill()
         process.wait()
         raise
     stdout = out_path.read_bytes().decode("utf-8", errors="replace")
