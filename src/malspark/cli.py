@@ -5,6 +5,7 @@ It does not mutate global settings or know about internal architecture.
 """
 
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -39,8 +40,9 @@ def _settings() -> Settings:
 
 @app.command()
 def analyze(
-    file_hash: str = typer.Argument(
-        help="Sample identifier (hash) matching filenames under data/samples/.",
+    file_hash: str | None = typer.Argument(
+        None,
+        help="Sample identifier (hash). Omit when passing --sample to scan a file directly.",
     ),
     file_name: str | None = typer.Option(
         None, "--name", "-n", help="Optional human-readable filename."
@@ -83,6 +85,18 @@ def analyze(
     """Run the full malware analysis pipeline on a sample."""
 
     # Build config at construction time — no post-init mutation
+    # Per-file scan: when no hash is given, hash the supplied sample file and
+    # use its basename, so a single file can be analysed without pre-staging.
+    if file_hash is None:
+        if not sample_path:
+            raise typer.BadParameter("provide a sample hash or pass --sample <path>")
+        sample_file = Path(sample_path)
+        if not sample_file.is_file():
+            raise typer.BadParameter(f"sample not found: {sample_path}")
+        file_hash = hashlib.sha256(sample_file.read_bytes()).hexdigest()
+        if file_name is None:
+            file_name = sample_file.name
+
     config = _settings()
     if provider is not None and not mock:
         # Only an option the operator gave replaces the configured value; a
@@ -158,6 +172,29 @@ def analyze(
             typer.echo(f"\nSTIX output written to: {output}")
     else:
         typer.echo("\nNo STIX output generated.")
+
+
+@app.command()
+def scan(
+    path: str = typer.Argument(help="Path to a single file to scan."),
+    provider: str | None = typer.Option(None, "--provider", "-p", help="LLM provider name."),
+    max_iterations: int | None = typer.Option(None, "--max-iterations", "-i", min=1),
+    mock: bool = typer.Option(False, "--mock", "-m", help="Mock mode (no LLM calls)."),
+    output: str | None = typer.Option(None, "--output", "-o", help="Write STIX JSON output."),
+    report: str | None = typer.Option(None, "--report", "-r", help="Write Markdown report."),
+) -> None:
+    """Scan a single file end-to-end (hashes it, then runs the full pipeline)."""
+    analyze(
+        file_hash=None,
+        file_name=None,
+        sample_path=path,
+        provider=provider,
+        max_iterations=max_iterations,
+        mock=mock,
+        output=output,
+        report=report,
+        ignore_earlier_runs=False,
+    )
 
 
 def _print_run_summary_inline(run_summary_dict: dict) -> None:

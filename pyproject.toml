@@ -3,7 +3,7 @@ name = "malspark"
 version = "1.0.0"
 description = "Multi-Agent Malware Analysis Pipeline powered by LangGraph"
 readme = "README.md"
-requires-python = ">=3.13, <3.14"
+requires-python = ">=3.13"
 dependencies = [
     "langchain-core>=1.2.25",
     "langchain-openai>=1.1.12",
