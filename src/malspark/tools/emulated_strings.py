@@ -44,14 +44,16 @@ import json
 import os
 import platform
 import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
 try:
     import resource
 except ImportError:  # pragma: no cover - Windows has no resource module
     resource = None  # type: ignore[assignment]
-import shutil
-import signal
-import subprocess
-import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
@@ -82,7 +84,7 @@ FLOSS_BINARY_SHA256 = "d71b9ea4fe3b2de974dc1ae3c5d0f67569921bc118dcb02ed72e905a6
 # host with x86-64 emulation may still run it (the version probe judges).
 FLOSS_LAUNCHER_SHA256 = "83052aa58a23d8850da7aabcc7717be4fc5dc38e0bb3d5456a2b08bf3d6482ee"
 # Standalone Windows build of the same release (mandiant/flare-floss v3.1.1).
-FLOSS_WINDOWS_BINARY_SHA256 = "3A208AB834B4791E81592D66E91A7F07B3458504484D87C44ED32BC7384DF7EF"
+FLOSS_WINDOWS_BINARY_SHA256 = "3a208ab834b4791e81592d66e91a7f07b3458504484d87c44ed32bc7384df7ef"
 _LAUNCHER_MACHINES = frozenset({"aarch64", "arm64"})
 
 # Where an operator names the executable, set in the analysis server's ``env``.
@@ -447,7 +449,9 @@ def _verified_copy(source: Path, directory: Path) -> Path:
     """
     target = directory / _RUN_COPY
     hasher = hashlib.sha256()
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # O_NOFOLLOW is POSIX-only; Windows has no equivalent flag here. The copy
+    # is still created with O_EXCL in a private directory.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(target, flags, 0o700)
     try:
         with source.open("rb") as handle, os.fdopen(fd, "wb") as out:
@@ -513,6 +517,25 @@ def _spawn(
         "TMPDIR": workdir,
         "FLOSS_SAVE_WORKSPACE": "0",
     }
+    if os.name == "nt":
+        # The standalone Windows build asks Windows for TEMP/TMP, and its
+        # loader needs SystemRoot; neither is inherited because the child gets
+        # this built environment rather than the server's.
+        env.update(
+            {
+                "TEMP": workdir,
+                "TMP": workdir,
+                "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
+                "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+                "USERPROFILE": os.environ.get("USERPROFILE", workdir),
+                "USERNAME": os.environ.get("USERNAME", "malspark"),
+                "USERDOMAIN": os.environ.get("USERDOMAIN", ""),
+                "LOCALAPPDATA": os.environ.get("LOCALAPPDATA", workdir),
+                "APPDATA": os.environ.get("APPDATA", workdir),
+            }
+        )
     # Both streams go to files in the run's directory, not to pipes: the
     # result document is read once from its file, and of the error stream only
     # its tail, which is all an answer quotes. ``communicate`` held each

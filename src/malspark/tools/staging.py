@@ -250,9 +250,12 @@ def private_dir(path: Path, *, what: str = "staging path") -> Path:
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode):
         raise RuntimeError(f"{what} {path} is not a directory")
-    if info.st_uid != os.getuid():
+    # Windows has no getuid(); its temp directories are already per-user, and
+    # st_uid is not meaningful there. Keep the ownership check on POSIX.
+    getuid = getattr(os, "getuid", None)
+    if getuid is not None and info.st_uid != getuid():
         raise RuntimeError(f"{what} {path} is owned by another user")
-    if info.st_mode & 0o077:
+    if os.name != "nt" and info.st_mode & 0o077:
         path.chmod(0o700)
     return path
 
