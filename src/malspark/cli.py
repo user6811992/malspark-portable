@@ -445,7 +445,9 @@ def hf_check(
 
 
 @app.command()
-def doctor() -> None:
+def doctor(
+    fix: bool = typer.Option(False, "--fix", help="Auto-detect tools and print export commands."),
+) -> None:
     """Check the environment and report what's available for portable use."""
     typer.echo("Malspark Portable — Environment Check\n")
     typer.echo(f"Python: {sys.version.split()[0]}")
@@ -517,6 +519,20 @@ def doctor() -> None:
     typer.echo(f"  STATIC__PROVIDER: {os.environ.get('STATIC__PROVIDER', '(not set)')}")
     typer.echo(f"  GGUF_RADAR_PATH: {os.environ.get('GGUF_RADAR_PATH', '(not set)')}")
     typer.echo(f"  MALSPARK_FLOSS_PATH: {os.environ.get('MALSPARK_FLOSS_PATH', '(not set)')}")
+
+    if fix:
+        typer.echo("\nAuto-detect (add to .env or shell profile):")
+        tool_checks = [
+            ("GGUF_RADAR_PATH", "gguf-radar", "GGUF_RADAR_PATH"),
+            ("MODELSCAN_PATH", "modelscan", "MODELSCAN_PATH"),
+            ("MALSPARK_FLOSS_PATH", "floss", "MALSPARK_FLOSS_PATH"),
+        ]
+        for env_var, binary, _ in tool_checks:
+            if os.environ.get(env_var):
+                continue
+            found = shutil.which(binary)
+            if found:
+                typer.echo(f"  export {env_var}={found}")
 
     typer.echo("\nDone.")
 
