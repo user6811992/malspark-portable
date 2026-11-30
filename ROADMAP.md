@@ -43,6 +43,8 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **data_paths.py** — sys._MEIPASS-aware data resolution (6 paths updated).
 - **model_diff.py** — compare two GGUF files for tampering (template, metadata, structure). Tested: detects different architectures/templates.
 - **web_ui.py** — Streamlit web UI for non-technical users (single file scan, batch scan, model diff).
+- **make_portable_bundle.py** — one-click zip bundle (exe + data + launcher .bat/.sh + README). Tested: 140MB bundle created.
+- **model-scan.yml** — GitHub Actions CI workflow scanning model files on PR (gguf-radar + modelscan).
 
 ## High value / next
 
