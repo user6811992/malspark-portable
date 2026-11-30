@@ -47,6 +47,9 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **preview CLI command** — sandboxed model preview via `malspark preview <file>`. Runs in restricted subprocess.
 - **sandboxed_preview.py** — run a model in a restricted subprocess and observe behavior. Tested: runs llama-cli in temp-only env, captures stdout/stderr/timing.
 - **hf_provenance.py** — HuggingFace model trust scorer (downloads, license, author, age, uncensored tags). Tested: meta-llama 100/100, Mir2k 45/100.
+- **hf_download_safe.py** — provenance-gated model downloader (checks score before downloading). Tested: dry-run on meta-llama.
+- **hf-check CLI** — `malspark hf-check <model_id>` for provenance scoring.
+- **hf-download CLI** — `malspark hf-download <model_id>` for provenance-gated download.
 - **hf_download_safe.py** — provenance-gated model downloader (checks score before downloading). Tested: dry-run on meta-llama (100/100, passed).
 - **web_ui.py** — Streamlit web UI for non-technical users (single file scan, batch scan, model diff).
 - **make_portable_bundle.py** — one-click zip bundle (exe + data + launcher .bat/.sh + README). Tested: 140MB bundle created.
