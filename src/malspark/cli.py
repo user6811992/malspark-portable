@@ -1362,6 +1362,34 @@ def status() -> None:
     raise typer.Exit(code=0)
 
 
+@app.command("update-check")
+def update_check_cmd() -> None:
+    """Check for upstream updates."""
+    import subprocess as _sp
+
+    try:
+        cwd = Path.cwd()
+        _sp.run(["git", "fetch", "upstream"], capture_output=True, text=True, timeout=30, cwd=cwd)
+    except (OSError, _sp.TimeoutExpired):
+        typer.echo("Could not fetch upstream.", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = _sp.run(
+        ["git", "log", "--oneline", "HEAD..upstream/main"],
+        capture_output=True, text=True, timeout=30, cwd=Path.cwd(),
+    )
+    commits = [c for c in result.stdout.strip().splitlines() if c]
+    if not commits:
+        typer.echo("No upstream changes. You are up to date.")
+    else:
+        typer.echo(f"{len(commits)} new upstream commit(s):")
+        for c in commits[:10]:
+            typer.echo(f"  {c}")
+        if len(commits) > 10:
+            typer.echo(f"  ... and {len(commits) - 10} more")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
