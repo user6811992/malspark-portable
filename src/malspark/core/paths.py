@@ -44,7 +44,10 @@ def get_project_root(max_up: int = 8) -> Path:
     # PyInstaller bundle: data is next to the executable.
     exe_dir = Path(sys.executable).resolve().parent
     for candidate in (exe_dir, exe_dir / "_internal"):
-        if any((candidate / marker).exists() for marker in _ROOT_MARKERS) or (candidate / "data").is_dir():
+        if (
+            any((candidate / marker).exists() for marker in _ROOT_MARKERS)
+            or (candidate / "data").is_dir()
+        ):
             return candidate
     # Development: walk up from this file.
     current = Path(__file__).resolve().parent
