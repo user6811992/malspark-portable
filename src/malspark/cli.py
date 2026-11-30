@@ -1293,6 +1293,26 @@ def report_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("hash")
+def hash_cmd(
+    path: str = typer.Argument(help="Path to a file to hash."),
+) -> None:
+    """Compute SHA256 hash of a file."""
+    import hashlib
+
+    p = Path(path)
+    if not p.is_file():
+        typer.echo(f"File not found: {path}", err=True)
+        raise typer.Exit(code=1)
+
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    typer.echo(f"{h.hexdigest()}  {p.name}")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
