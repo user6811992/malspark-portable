@@ -20,6 +20,7 @@ import typer
 from malspark.analysis.run_summary import NOT_APPLICABLE_SENTENCE
 from malspark.app import MalsparkApp
 from malspark.core.config import Settings
+from malspark.core.data_paths import scripts_dir
 from malspark.core.logger import logger
 from malspark.core.plugins import id_refusal, install_allow_list, load_allowed, shipped_ids
 from malspark.memory.long_term_memory import MemoryStore
@@ -56,6 +57,24 @@ def _modelscan_path() -> str | None:
     if env and Path(env).is_file():
         return env
     return shutil.which("modelscan")
+
+
+def _find_script(name: str, env_var: str) -> Path | None:
+    """Locate a script by name, checking bundled scripts dir first."""
+    env = os.environ.get(env_var)
+    if env and Path(env).is_file():
+        return Path(env)
+    bundled = scripts_dir() / name
+    if bundled.is_file():
+        return bundled
+    local = Path("scripts") / name
+    if local.is_file():
+        return local
+    # Legacy hardcoded fallback (source checkout)
+    legacy = Path(__file__).resolve().parent.parent.parent / "scripts" / name
+    if legacy.is_file():
+        return legacy
+    return None
 
 
 _MODEL_EXTENSIONS = {".gguf"}
@@ -226,19 +245,7 @@ def analyze(
         typer.echo(f"Checking HuggingFace provenance for {hf_model_id}...")
         import subprocess as _sp
 
-        script = None
-        env = os.environ.get("HF_PROVENANCE_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-        if script is None:
-            _root = Path(__file__).resolve().parent.parent.parent
-            candidate = _root / "scripts" / "hf_provenance.py"
-            if candidate.is_file():
-                script = candidate
-        if script is None:
-            candidate = Path("scripts/hf_provenance.py")
-            if candidate.is_file():
-                script = candidate
+        script = _find_script("hf_provenance.py", "HF_PROVENANCE_SCRIPT")
         if script is not None and script.is_file():
             try:
                 result = _sp.run(
@@ -516,14 +523,8 @@ def batch_scan_cmd(
     """Batch scan a directory of model files with intake gates."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "batch_scan.py"
-    if not script.is_file():
-        script = Path("scripts/batch_scan.py")
-    if not script.is_file():
-        env = os.environ.get("BATCH_SCAN_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-    if not script.is_file():
+    script = _find_script("batch_scan.py", "BATCH_SCAN_SCRIPT")
+    if script is None:
         typer.echo("batch_scan.py not found.", err=True)
         raise typer.Exit(code=1)
 
@@ -558,14 +559,8 @@ def models(
     """List available models in a directory with provenance scores."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "models_list.py"
-    if not script.is_file():
-        script = Path("scripts/models_list.py")
-    if not script.is_file():
-        env = os.environ.get("MODELS_LIST_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-    if not script.is_file():
+    script = _find_script("models_list.py", "MODELS_LIST_SCRIPT")
+    if script is None:
         typer.echo("models_list.py not found.", err=True)
         raise typer.Exit(code=1)
 
@@ -596,14 +591,8 @@ def hf_download(
     """Download a model from HuggingFace with provenance check."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "hf_download_safe.py"
-    if not script.is_file():
-        script = Path("scripts/hf_download_safe.py")
-    if not script.is_file():
-        env = os.environ.get("HF_DOWNLOAD_SAFE_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-    if not script.is_file():
+    script = _find_script("hf_download_safe.py", "HF_DOWNLOAD_SAFE_SCRIPT")
+    if script is None:
         typer.echo("hf_download_safe.py not found.", err=True)
         raise typer.Exit(code=1) from None
 
@@ -636,14 +625,8 @@ def diff_cmd(
     """Compare two GGUF model files for tampering."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "model_diff.py"
-    if not script.is_file():
-        script = Path("scripts/model_diff.py")
-    if not script.is_file():
-        env = os.environ.get("MODEL_DIFF_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-    if not script.is_file():
+    script = _find_script("model_diff.py", "MODEL_DIFF_SCRIPT")
+    if script is None:
         typer.echo("model_diff.py not found.", err=True)
         raise typer.Exit(code=1)
 
@@ -706,14 +689,8 @@ def sanitize_cmd(
     """Sanitize a GGUF model file (strip poisoned templates, clean metadata)."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "gguf_sanitize.py"
-    if not script.is_file():
-        script = Path("scripts/gguf_sanitize.py")
-    if not script.is_file():
-        env = os.environ.get("GGUF_SANITIZE_SCRIPT")
-        if env and Path(env).is_file():
-            script = Path(env)
-    if not script.is_file():
+    script = _find_script("gguf_sanitize.py", "GGUF_SANITIZE_SCRIPT")
+    if script is None:
         typer.echo("gguf_sanitize.py not found.", err=True)
         raise typer.Exit(code=1)
 
@@ -750,17 +727,8 @@ def preview(
     """Run a model in a restricted subprocess and observe its behavior."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "sandboxed_preview.py"
-    if not script.is_file():
-        script = Path("scripts/sandboxed_preview.py")
-    if not script.is_file():
-        for candidate in [
-            Path("C:/Users/poonjab/AppData/Local/Temp/opencode/malspark-portable/scripts/sandboxed_preview.py"),
-        ]:
-            if candidate.is_file():
-                script = candidate
-                break
-    if not script.is_file():
+    script = _find_script("sandboxed_preview.py", "SANDBOXED_PREVIEW_SCRIPT")
+    if script is None:
         typer.echo("sandboxed_preview.py not found.", err=True)
         raise typer.Exit(code=1)
 
