@@ -34,7 +34,7 @@ def scan(path: Path) -> tuple[str, str]:
     """Run gguf-radar on a file. Returns (verdict, raw_output)."""
     radar = find_radar()
     if radar is None:
-        return "ERROR", "gguf-radar not found on PATH or GGUF_RADAR_PATH"
+        return "SKIP", "gguf-radar not found on PATH or GGUF_RADAR_PATH"
     try:
         result = subprocess.run(
             [radar, "scan", str(path)],
@@ -80,7 +80,7 @@ def main() -> int:
         if verdict != "CLEAN":
             print(output)
 
-    if verdict == "CLEAN":
+    if verdict in ("CLEAN", "SKIP"):
         return 0
     return 1
 

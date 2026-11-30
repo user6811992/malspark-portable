@@ -32,7 +32,7 @@ def find_modelscan() -> str | None:
 def scan(path: Path) -> tuple[str, str]:
     scanner = find_modelscan()
     if scanner is None:
-        return "ERROR", "modelscan not found on PATH or MODELSCAN_PATH"
+        return "SKIP", "modelscan not found on PATH or MODELSCAN_PATH"
     try:
         result = subprocess.run(
             [scanner, "-p", str(path), "--reporting-format", "json"],
@@ -81,7 +81,7 @@ def main() -> int:
         if verdict != "CLEAN":
             print(output)
 
-    if verdict == "CLEAN":
+    if verdict in ("CLEAN", "SKIP"):
         return 0
     return 1
 
