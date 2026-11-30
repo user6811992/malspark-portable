@@ -31,6 +31,10 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 ## Done (recent)
 
 - **gguf_intake_gate.py** — pre-analysis GGUF trojan scanner wrapper (exit 0=CLEAN, 1=blocked, 2=error). Tested on Windows.
+- **modelscan_intake_gate.py** — pre-analysis scanner for non-GGUF model files (pickle, PyTorch, etc.) via ProtectAI modelscan.
+- **CLI integration** — `analyze`/`scan` auto-run gguf-radar on .gguf and modelscan on other model formats before analysis; `--skip-gguf-check` to bypass.
+- **data_paths.py** — sys._MEIPASS-aware data file resolution for PyInstaller bundles.
+- **PyInstaller onedir bundle** — working (mock scan runs on portable exe).
 
 ## High value / next
 
