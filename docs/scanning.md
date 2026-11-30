@@ -20,6 +20,12 @@ python scripts/gguf_intake_gate.py ./model.gguf   # exit 0=CLEAN, 1=blocked, 2=e
 ```
 Detects chat-template poisoning and bytes appended after the last tensor.
 
+**False positives:** multimodal models (e.g., LFM3-Omni) may trigger
+`conditional_logic_bomb` because their chat templates contain legitimate
+content-type conditionals (e.g., `content.get("type") == "audio_out"`).
+Always extract and read the template before treating a SUSPICIOUS verdict as
+malicious. Use `gguf-dump` or the helper in `scripts/`.
+
 ## Other model formats
 For non-GGUF models (pickle, PyTorch, etc.), use ProtectAI's `modelscan`:
 ```bash
