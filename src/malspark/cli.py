@@ -662,6 +662,35 @@ def diff_cmd(
 
 
 @app.command()
+def config(
+    show: bool = typer.Option(True, "--show", help="Show current configuration."),
+    set_key: str | None = typer.Option(None, "--set", help="Set a config key (KEY=VALUE)."),
+) -> None:
+    """Show or set Malspark configuration."""
+    import os
+
+    if set_key:
+        if "=" not in set_key:
+            typer.echo("Use format KEY=VALUE (e.g., LLM__PROVIDER=openai)", err=True)
+            raise typer.Exit(code=1)
+        key, value = set_key.split("=", 1)
+        os.environ[key] = value
+        typer.echo(f"Set {key}={value} (current session only; add to .env for persistence)")
+        raise typer.Exit(code=0)
+
+    typer.echo("Malspark Configuration\n")
+    typer.echo("Environment variables (MALSPARK_* and LLM__*):")
+    for key in sorted(os.environ):
+        if key.startswith(("MALSPARK_", "LLM__", "SANDBOX__", "STATIC__")):
+            val = os.environ[key]
+            if "KEY" in key or "SECRET" in key or "PASSWORD" in key:
+                val = "***" if val else "(not set)"
+            typer.echo(f"  {key}={val}")
+
+    typer.echo("\nTo persist, add to .env file or set in your shell profile.")
+
+
+@app.command()
 def preview(
     path: str = typer.Argument(help="Path to a model file to preview in a restricted environment."),
     prompt: str = typer.Option("Hello", "--prompt", "-p", help="Test prompt."),
