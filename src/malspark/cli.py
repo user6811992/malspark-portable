@@ -1557,6 +1557,43 @@ def lint_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("hf-search")
+def hf_search_cmd(
+    query: str = typer.Argument(help="Search query for HuggingFace models."),
+    limit: int = typer.Option(10, "--limit", "-l", help="Number of results."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """Search HuggingFace for models and show provenance scores."""
+    import json as _json
+    import urllib.request
+
+    url = f"https://huggingface.co/api/models?search={query}&limit={limit}&sort=downloads&direction=-1"
+    try:
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            data = _json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        typer.echo(f"Search failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    results = []
+    for m in data:
+        model_id = m.get("id", "?")
+        downloads = m.get("downloads", 0)
+        likes = m.get("likes", 0)
+        results.append({"id": model_id, "downloads": downloads, "likes": likes})
+
+    if json_output:
+        typer.echo(_json.dumps(results, indent=2))
+        raise typer.Exit(code=0)
+
+    typer.echo(f"{'Model ID':<50} {'Downloads':>12} {'Likes':>8}")
+    typer.echo("-" * 72)
+    for r in results:
+        typer.echo(f"{r['id']:<50} {r['downloads']:>12} {r['likes']:>8}")
+    typer.echo(f"\n{len(results)} results for '{query}'")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
