@@ -27,8 +27,7 @@ from pathlib import Path
 try:
     import requests
 except ImportError:
-    print("requests not installed. Install with: uv pip install requests")
-    sys.exit(1)
+    requests = None
 
 
 HF_API = "https://huggingface.co/api"
@@ -44,15 +43,29 @@ def parse_model_id(url_or_id: str) -> str:
     return url_or_id
 
 
-def fetch_model_info(model_id: str) -> dict | None:
-    """Fetch model metadata from the HuggingFace API."""
+def _http_get(url: str) -> dict | None:
+    """Fetch JSON from a URL using requests or urllib."""
+    if requests is not None:
+        try:
+            r = requests.get(url, timeout=15)
+            if r.status_code == 200:
+                return r.json()
+            return None
+        except Exception:
+            return None
+    # Fallback to urllib
     try:
-        r = requests.get(f"{HF_API}/models/{model_id}", timeout=15)
-        if r.status_code == 200:
-            return r.json()
-        return None
+        import urllib.request
+
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
+
+
+def fetch_model_info(model_id: str) -> dict | None:
+    """Fetch model metadata from the HuggingFace API."""
+    return _http_get(f"{HF_API}/models/{model_id}")
 
 
 def fetch_author_info(author: str) -> dict | None:

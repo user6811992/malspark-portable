@@ -65,6 +65,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="GGUF intake gate")
     parser.add_argument("path", type=Path, help="Path to a .gguf file")
     parser.add_argument("--json", action="store_true", help="Output JSON")
+    parser.add_argument("--hf-model-id", help="HuggingFace model ID for provenance check")
     args = parser.parse_args()
 
     if not args.path.is_file():
@@ -73,8 +74,36 @@ def main() -> int:
 
     verdict, output = scan(args.path)
 
+    # HF provenance check (optional)
+    hf_score = None
+    if args.hf_model_id:
+        import os
+        import subprocess as sp
+
+        prov_script = Path(__file__).resolve().parent / "hf_provenance.py"
+        if prov_script.is_file():
+            try:
+                r = sp.run(
+                    [sys.executable, str(prov_script), args.hf_model_id, "--json"],
+                    capture_output=True, text=True, timeout=60,
+                )
+                data = json.loads(r.stdout or "{}")
+                hf_score = data.get("score", 0)
+                hf_risk = data.get("risk", "UNKNOWN")
+                if not args.json:
+                    print(f"  HF provenance: {hf_score}/100 ({hf_risk} risk)")
+                if hf_score < 40:
+                    if not args.json:
+                        print(f"  [BLOCKED] HF provenance score {hf_score} < 40")
+                    verdict = "MALICIOUS"
+            except (json.JSONDecodeError, OSError, sp.TimeoutExpired):
+                pass
+
     if args.json:
-        print(json.dumps({"file": str(args.path), "verdict": verdict, "output": output}))
+        result = {"file": str(args.path), "verdict": verdict, "output": output}
+        if hf_score is not None:
+            result["hf_provenance_score"] = hf_score
+        print(json.dumps(result))
     else:
         print(f"[{verdict}] {args.path}")
         if verdict != "CLEAN":
