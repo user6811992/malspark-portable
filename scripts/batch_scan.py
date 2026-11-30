@@ -155,6 +155,13 @@ def main() -> int:
             else:
                 print("\n[DRY RUN] No files would be quarantined (all clean).")
         else:
+            quarantine_log = args.quarantine / "quarantine_log.json"
+            log_entries = []
+            if quarantine_log.is_file():
+                try:
+                    log_entries = json.loads(quarantine_log.read_text())
+                except (json.JSONDecodeError, OSError):
+                    log_entries = []
             for r in bad_results:
                 src = Path(r["file"])
                 dst = args.quarantine / src.name
@@ -162,8 +169,17 @@ def main() -> int:
                 shutil.move(str(src), str(dst))
                 quarantined += 1
                 print(f"  Quarantined: {src.name} -> {dst}")
+                log_entries.append({
+                    "file": str(src),
+                    "quarantined_to": str(dst),
+                    "verdict": r["verdict"],
+                    "detail": r["detail"][:200],
+                    "timestamp": __import__("datetime").datetime.now().isoformat(),
+                })
             if quarantined:
                 print(f"\nAuto-quarantined {quarantined} file(s) to {args.quarantine}/")
+                quarantine_log.write_text(json.dumps(log_entries, indent=2), encoding="utf-8")
+                print(f"Quarantine log: {quarantine_log}")
             else:
                 print("\nNo files quarantined (all clean).")
 
