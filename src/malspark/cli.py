@@ -7,6 +7,10 @@ It does not mutate global settings or know about internal architecture.
 import asyncio
 import hashlib
 import json
+import os
+import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -39,6 +43,51 @@ def _settings() -> Settings:
 
 
 @app.command()
+def _gguf_radar_path() -> str | None:
+    env = os.environ.get("GGUF_RADAR_PATH")
+    if env and Path(env).is_file():
+        return env
+    return shutil.which("gguf-radar")
+
+
+def _gguf_precheck(sample_path: str) -> bool:
+    """Run gguf-radar on a .gguf file. Returns True if safe to proceed."""
+    p = Path(sample_path)
+    if p.suffix.lower() != ".gguf":
+        return True
+    radar = _gguf_radar_path()
+    if radar is None:
+        logger.warning("gguf-radar not found; skipping GGUF trojan check.")
+        return True
+    try:
+        result = subprocess.run(
+            [radar, "scan", str(p)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning(f"gguf-radar failed: {exc}; skipping check.")
+        return True
+    output = (result.stdout or "") + (result.stderr or "")
+    verdicts = re.findall(r"\[(CLEAN|SUSPICIOUS|MALICIOUS)\]", output, re.IGNORECASE)
+    if not verdicts:
+        logger.warning("gguf-radar: no verdict parsed; proceeding.")
+        return True
+    if "MALICIOUS" in [v.upper() for v in verdicts]:
+        typer.echo(f"\n[BLOCKED] gguf-radar reports MALICIOUS: {p.name}", err=True)
+        typer.echo(output, err=True)
+        return False
+    if "SUSPICIOUS" in [v.upper() for v in verdicts]:
+        typer.echo(f"\n[WARNING] gguf-radar reports SUSPICIOUS: {p.name}", err=True)
+        typer.echo(output, err=True)
+        if not typer.confirm("Proceed anyway?", default=False):
+            return False
+    else:
+        typer.echo(f"[CLEAN] gguf-radar: {p.name}")
+    return True
+
+
 def analyze(
     file_hash: str | None = typer.Argument(
         None,
@@ -81,6 +130,11 @@ def analyze(
         help="Start without an earlier run's memory of this sample: no earlier-run block "
         "in any prompt. Nothing stored is read; the run still stores its own case on completion.",
     ),
+    skip_gguf_check: bool = typer.Option(
+        False,
+        "--skip-gguf-check",
+        help="Skip the gguf-radar trojan check on .gguf samples.",
+    ),
 ) -> None:
     """Run the full malware analysis pipeline on a sample."""
 
@@ -96,6 +150,11 @@ def analyze(
         file_hash = hashlib.sha256(sample_file.read_bytes()).hexdigest()
         if file_name is None:
             file_name = sample_file.name
+
+    # GGUF trojan check before analysis.
+    if sample_path and not skip_gguf_check:
+        if not _gguf_precheck(sample_path):
+            raise typer.Exit(code=1)
 
     config = _settings()
     if provider is not None and not mock:
@@ -182,6 +241,7 @@ def scan(
     mock: bool = typer.Option(False, "--mock", "-m", help="Mock mode (no LLM calls)."),
     output: str | None = typer.Option(None, "--output", "-o", help="Write STIX JSON output."),
     report: str | None = typer.Option(None, "--report", "-r", help="Write Markdown report."),
+    skip_gguf_check: bool = typer.Option(False, "--skip-gguf-check", help="Skip gguf-radar check."),
 ) -> None:
     """Scan a single file end-to-end (hashes it, then runs the full pipeline)."""
     analyze(
@@ -194,6 +254,7 @@ def scan(
         output=output,
         report=report,
         ignore_earlier_runs=False,
+        skip_gguf_check=skip_gguf_check,
     )
 
 
