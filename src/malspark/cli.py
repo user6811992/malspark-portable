@@ -438,6 +438,48 @@ def hf_check(
     raise typer.Exit(code=0)
 
 
+@app.command("hf-download")
+def hf_download(
+    model_id: str = typer.Argument(help="HuggingFace model ID to download safely."),
+    min_score: int = typer.Option(50, "--min-score", help="Minimum provenance score."),
+    output: str = typer.Option(".", "--output", "-o", help="Output directory."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Check provenance only, don't download."),
+    all_files: bool = typer.Option(False, "--all", help="Download all files, not just .gguf."),
+    pattern: str = typer.Option("*.gguf", "--pattern", help="File pattern to download."),
+) -> None:
+    """Download a model from HuggingFace with provenance check."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "hf_download_safe.py"
+    if not script.is_file():
+        script = Path("scripts/hf_download_safe.py")
+    if not script.is_file():
+        env = os.environ.get("HF_DOWNLOAD_SAFE_SCRIPT")
+        if env and Path(env).is_file():
+            script = Path(env)
+    if not script.is_file():
+        typer.echo("hf_download_safe.py not found.", err=True)
+        raise typer.Exit(code=1) from None
+
+    cmd = [sys.executable, str(script), model_id, "--min-score", str(min_score), "--output", output]
+    if dry_run:
+        cmd.append("--dry-run")
+    if all_files:
+        cmd.append("--all")
+    if pattern != "*.gguf":
+        cmd += ["--pattern", pattern]
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def preview(
     path: str = typer.Argument(help="Path to a model file to preview in a restricted environment."),
