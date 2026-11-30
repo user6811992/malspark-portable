@@ -631,6 +631,7 @@ def diff_cmd(
     file_a: str = typer.Argument(help="First GGUF model file."),
     file_b: str = typer.Argument(help="Second GGUF model file."),
     json_output: str | None = typer.Option(None, "--json", "-j", help="Write JSON diff to file."),
+    html_output: str | None = typer.Option(None, "--html", help="Write HTML diff report to file."),
 ) -> None:
     """Compare two GGUF model files for tampering."""
     import subprocess as _sp
@@ -649,6 +650,8 @@ def diff_cmd(
     cmd = [sys.executable, str(script), file_a, file_b]
     if json_output:
         cmd += ["--json", json_output]
+    if html_output:
+        cmd += ["--html", html_output]
     try:
         result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
     except (OSError, _sp.TimeoutExpired) as exc:
@@ -688,6 +691,53 @@ def config(
             typer.echo(f"  {key}={val}")
 
     typer.echo("\nTo persist, add to .env file or set in your shell profile.")
+
+
+@app.command("sanitize")
+def sanitize_cmd(
+    path: str = typer.Argument(help="Path to a GGUF model file to sanitize."),
+    output: str = typer.Option(..., "--output", "-o", help="Output path for clean copy."),
+    strip_template: bool = typer.Option(False, "--strip-template", help="Strip template."),
+    replace_template: str | None = typer.Option(None, "--replace-template", help="Replace."),
+    keep_last_duplicate: bool = typer.Option(False, "--keep-last-duplicate", help="Keep dup."),
+    verify: bool = typer.Option(False, "--verify", help="Verify."),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON output."),
+) -> None:
+    """Sanitize a GGUF model file (strip poisoned templates, clean metadata)."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "gguf_sanitize.py"
+    if not script.is_file():
+        script = Path("scripts/gguf_sanitize.py")
+    if not script.is_file():
+        env = os.environ.get("GGUF_SANITIZE_SCRIPT")
+        if env and Path(env).is_file():
+            script = Path(env)
+    if not script.is_file():
+        typer.echo("gguf_sanitize.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), path, "-o", output]
+    if strip_template:
+        cmd.append("--strip-template")
+    if replace_template:
+        cmd += ["--replace-template", replace_template]
+    if keep_last_duplicate:
+        cmd.append("--keep-last-duplicate")
+    if verify:
+        cmd.append("--verify")
+    if json_output:
+        cmd.append("--json")
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
 
 
 @app.command()
