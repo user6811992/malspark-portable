@@ -1090,6 +1090,40 @@ def clean(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("quarantine-list")
+def quarantine_list_cmd(
+    quarantine_dir: str = typer.Option("quarantine", "--dir", "-d", help="Quarantine directory."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """List quarantined files with their verdicts."""
+    import json as _json
+
+    qdir = Path(quarantine_dir)
+    log_path = qdir / "quarantine_log.json"
+    if not log_path.is_file():
+        typer.echo(f"No quarantine log found at {log_path}")
+        raise typer.Exit(code=0)
+
+    try:
+        entries = _json.loads(log_path.read_text(encoding="utf-8"))
+    except _json.JSONDecodeError:
+        typer.echo("Invalid quarantine log.", err=True)
+        raise typer.Exit(code=1) from None
+
+    if json_output:
+        out = _json.dumps(entries, indent=2)
+        typer.echo(out)
+        raise typer.Exit(code=0)
+
+    typer.echo(f"Quarantined files ({len(entries)}):")
+    for e in entries:
+        name = Path(e.get("file", "?")).name
+        verdict = e.get("verdict", "?")
+        ts = e.get("timestamp", "")[:19]
+        typer.echo(f"  {name:40s} {verdict:12s} {ts}")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
