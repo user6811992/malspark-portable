@@ -46,16 +46,26 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="List models with provenance scores")
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", action="store_true", help="Output JSON")
+    parser.add_argument("--sort", choices=["name", "size"], default="name", help="Sort by name or size")
+    parser.add_argument("--filter", help="Filter by file extension (e.g., .gguf)")
     args = parser.parse_args()
 
     if not args.directory.is_dir():
         print(f"Not a directory: {args.directory}", file=sys.stderr)
         return 2
 
-    files = sorted(p for p in args.directory.rglob("*") if p.is_file() and p.suffix.lower() in MODEL_EXTENSIONS)
+    exts = MODEL_EXTENSIONS
+    if args.filter:
+        exts = {args.filter.lower()}
+    files = [p for p in args.directory.rglob("*") if p.is_file() and p.suffix.lower() in exts]
     if not files:
         print("No model files found.")
         return 0
+
+    if args.sort == "size":
+        files.sort(key=lambda p: p.stat().st_size, reverse=True)
+    else:
+        files.sort(key=lambda p: p.name)
 
     results = [score_file(f) for f in files]
 

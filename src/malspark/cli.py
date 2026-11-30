@@ -582,6 +582,8 @@ def batch_scan_cmd(
 def models(
     directory: str = typer.Argument(help="Directory to list models from."),
     json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+    sort_by: str = typer.Option("name", "--sort", help="Sort by: name or size."),
+    filter_ext: str | None = typer.Option(None, "--filter", help="Filter by ext."),
 ) -> None:
     """List available models in a directory with provenance scores."""
     import subprocess as _sp
@@ -591,9 +593,11 @@ def models(
         typer.echo("models_list.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), directory]
+    cmd = [sys.executable, str(script), directory, "--sort", sort_by]
     if json_output:
         cmd.append("--json")
+    if filter_ext:
+        cmd += ["--filter", filter_ext]
     try:
         result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
     except (OSError, _sp.TimeoutExpired) as exc:
