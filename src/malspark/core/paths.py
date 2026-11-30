@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
 from malspark.core.exceptions import ProjectRootNotFoundError
@@ -26,6 +27,8 @@ def get_project_root(max_up: int = 8) -> Path:
     upward until one of the :data:`_ROOT_MARKERS` files is found.  This is
     deterministic regardless of where the application is launched from.
 
+    In a PyInstaller bundle, ``sys._MEIPASS`` is used as the root.
+
     Args:
         max_up: Maximum number of parent directories to traverse.
 
@@ -35,6 +38,15 @@ def get_project_root(max_up: int = 8) -> Path:
     Raises:
         RuntimeError: If no root marker is found within ``max_up`` levels.
     """
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass)
+    # PyInstaller bundle: data is next to the executable.
+    exe_dir = Path(sys.executable).resolve().parent
+    for candidate in (exe_dir, exe_dir / "_internal"):
+        if any((candidate / marker).exists() for marker in _ROOT_MARKERS) or (candidate / "data").is_dir():
+            return candidate
+    # Development: walk up from this file.
     current = Path(__file__).resolve().parent
     for _ in range(max_up):
         if any((current / marker).exists() for marker in _ROOT_MARKERS):
@@ -43,6 +55,10 @@ def get_project_root(max_up: int = 8) -> Path:
         if parent == current:
             break
         current = parent
+    # Last resort: current working directory.
+    cwd = Path.cwd()
+    if (cwd / "data").is_dir():
+        return cwd
     raise ProjectRootNotFoundError(f"Could not locate project root (looked for {_ROOT_MARKERS})")
 
 
