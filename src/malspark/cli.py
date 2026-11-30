@@ -190,6 +190,11 @@ def analyze(
         "--skip-gguf-check",
         help="Skip the gguf-radar trojan check on .gguf samples.",
     ),
+    hf_model_id: str | None = typer.Option(
+        None,
+        "--hf-model-id",
+        help="HuggingFace model ID for provenance check before analysis.",
+    ),
 ) -> None:
     """Run the full malware analysis pipeline on a sample."""
 
@@ -215,6 +220,48 @@ def analyze(
     if sample_path and not skip_gguf_check:
         if not _modelscan_precheck(sample_path):
             raise typer.Exit(code=1)
+
+    # HuggingFace provenance check.
+    if hf_model_id:
+        typer.echo(f"Checking HuggingFace provenance for {hf_model_id}...")
+        import subprocess as _sp
+
+        script = None
+        env = os.environ.get("HF_PROVENANCE_SCRIPT")
+        if env and Path(env).is_file():
+            script = Path(env)
+        if script is None:
+            _root = Path(__file__).resolve().parent.parent.parent
+            candidate = _root / "scripts" / "hf_provenance.py"
+            if candidate.is_file():
+                script = candidate
+        if script is None:
+            candidate = Path("scripts/hf_provenance.py")
+            if candidate.is_file():
+                script = candidate
+        if script is not None and script.is_file():
+            try:
+                result = _sp.run(
+                    [sys.executable, str(script), hf_model_id, "--json"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                data = json.loads(result.stdout or "{}")
+                score = data.get("score", 0)
+                risk = data.get("risk", "UNKNOWN")
+                typer.echo(f"  Provenance score: {score}/100 ({risk} risk)")
+                if score < 40:
+                    typer.echo(f"\n[BLOCKED] Provenance score {score} < 40 (HIGH risk).", err=True)
+                    raise typer.Exit(code=1)
+                elif score < 60:
+                    typer.echo(f"\n[WARNING] Low provenance score ({score}). Proceed with caution.")
+                    if not typer.confirm("Proceed anyway?", default=False):
+                        raise typer.Exit(code=1)
+            except (json.JSONDecodeError, OSError, _sp.TimeoutExpired) as exc:
+                typer.echo(f"Provenance check failed: {exc}; skipping.", err=True)
+        else:
+            typer.echo("hf_provenance.py not found; skipping provenance check.")
 
     config = _settings()
     if provider is not None and not mock:
@@ -302,6 +349,7 @@ def scan(
     output: str | None = typer.Option(None, "--output", "-o", help="Write STIX JSON output."),
     report: str | None = typer.Option(None, "--report", "-r", help="Write Markdown report."),
     skip_gguf_check: bool = typer.Option(False, "--skip-gguf-check", help="Skip gguf-radar check."),
+    hf_model_id: str | None = typer.Option(None, "--hf-model-id", help="HuggingFace model ID."),
 ) -> None:
     """Scan a single file end-to-end (hashes it, then runs the full pipeline)."""
     analyze(
@@ -315,6 +363,7 @@ def scan(
         report=report,
         ignore_earlier_runs=False,
         skip_gguf_check=skip_gguf_check,
+        hf_model_id=hf_model_id,
     )
 
 
@@ -327,19 +376,27 @@ def hf_check(
     """Check a HuggingFace model's provenance score before downloading."""
     import subprocess as _sp
 
-    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "hf_provenance.py"
-    if not script.is_file():
-        script = Path("scripts/hf_provenance.py")
-    if not script.is_file():
-        # Try the portable repo location
+    script = None
+    env = os.environ.get("HF_PROVENANCE_SCRIPT")
+    if env and Path(env).is_file():
+        script = Path(env)
+    if script is None:
+        _root = Path(__file__).resolve().parent.parent.parent
+        candidate = _root / "scripts" / "hf_provenance.py"
+        if candidate.is_file():
+            script = candidate
+    if script is None:
+        candidate = Path("scripts/hf_provenance.py")
+        if candidate.is_file():
+            script = candidate
+    if script is None:
         for candidate in [
             Path("C:/Users/poonjab/AppData/Local/Temp/opencode/malspark-portable/scripts/hf_provenance.py"),
-            Path(os.path.expanduser("~")) / "malspark-portable" / "scripts" / "hf_provenance.py",
         ]:
             if candidate.is_file():
                 script = candidate
                 break
-    if not script.is_file():
+    if script is None or not script.is_file():
         typer.echo("hf_provenance.py not found. Set HF_PROVENANCE_SCRIPT env var.", err=True)
         raise typer.Exit(code=1)
 
