@@ -1124,6 +1124,81 @@ def quarantine_list_cmd(
     raise typer.Exit(code=0)
 
 
+@app.command("model-info")
+def model_info_cmd(
+    path: str = typer.Argument(help="Path to a model file."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """Show detailed info about a model file."""
+    import json as _json
+
+    p = Path(path)
+    if not p.is_file():
+        typer.echo(f"File not found: {path}", err=True)
+        raise typer.Exit(code=1)
+
+    info = {"file": str(p), "size_mb": round(p.stat().st_size / (1024 * 1024), 1)}
+
+    # GGUF metadata
+    if p.suffix.lower() == ".gguf":
+        try:
+            import struct
+
+            with open(p, "rb") as f:
+                if f.read(4) == b"GGUF":
+                    struct.unpack("<I", f.read(4))
+                    n_tensors = struct.unpack("<Q", f.read(8))[0]
+                    n_kv = struct.unpack("<Q", f.read(8))[0]
+                    info["tensors"] = n_tensors
+                    info["metadata_keys"] = n_kv
+
+                    def rs():
+                        n = struct.unpack("<Q", f.read(8))[0]
+                        return f.read(n).decode("utf-8", "replace")
+
+                    def sv(vt):
+                        if vt in (0, 1):
+                            f.read(1)
+                        elif vt in (2, 3):
+                            f.read(2)
+                        elif vt in (4, 5, 6):
+                            f.read(4)
+                        elif vt == 7:
+                            f.read(1)
+                        elif vt == 8:
+                            rs()
+                        elif vt in (10, 11, 12):
+                            f.read(8)
+                        elif vt == 9:
+                            at = struct.unpack("<I", f.read(4))[0]
+                            c = struct.unpack("<Q", f.read(8))[0]
+                            for _ in range(c):
+                                sv(at)
+
+                    for _ in range(n_kv):
+                        key = rs()
+                        vt = struct.unpack("<I", f.read(4))[0]
+                        if vt == 8:
+                            val = rs()
+                            allowed_keys = (
+                                "general.name", "general.architecture",
+                                "general.license", "general.author",
+                            )
+                            if key in allowed_keys:
+                                info[key.split(".")[-1]] = val
+                        else:
+                            sv(vt)
+        except Exception as exc:
+            info["error"] = str(exc)
+
+    if json_output:
+        typer.echo(_json.dumps(info, indent=2))
+    else:
+        for k, v in info.items():
+            typer.echo(f"  {k:20s} {v}")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
