@@ -688,7 +688,21 @@ def config(
             raise typer.Exit(code=1)
         key, value = set_key.split("=", 1)
         os.environ[key] = value
-        typer.echo(f"Set {key}={value} (current session only; add to .env for persistence)")
+        # Persist to .env if it exists
+        env_path = Path(".env")
+        lines = []
+        if env_path.is_file():
+            lines = env_path.read_text(encoding="utf-8").splitlines()
+        updated = False
+        for i, line in enumerate(lines):
+            if line.startswith(f"{key}="):
+                lines[i] = f"{key}={value}"
+                updated = True
+                break
+        if not updated:
+            lines.append(f"{key}={value}")
+        env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        typer.echo(f"Set {key}={value} (persisted to .env)")
         raise typer.Exit(code=0)
 
     typer.echo("Malspark Configuration\n")
