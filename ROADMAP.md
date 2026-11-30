@@ -41,6 +41,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **malspark-portable.spec** — PyInstaller spec file for reproducible one-file builds.
 - **test_intake_gates.py** — intake gate test script (compiles + runs gates on clean files). All pass.
 - **data_paths.py** — sys._MEIPASS-aware data resolution (6 paths updated).
+- **model_diff.py** — compare two GGUF files for tampering (template, metadata, structure). Tested: detects different architectures/templates.
 
 ## High value / next
 
