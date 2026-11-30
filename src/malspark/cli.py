@@ -1053,6 +1053,30 @@ def _release(malspark_app: MalsparkApp | None) -> None:
 
 
 @app.command()
+def clean(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be removed."),
+) -> None:
+    """Clean build artifacts and __pycache__ directories."""
+    import subprocess as _sp
+
+    script = _find_script("clean_pycache.py", "CLEAN_PYCACHE_SCRIPT")
+    if script is None:
+        typer.echo("clean_pycache.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script)]
+    if dry_run:
+        cmd.append("--dry-run")
+    try:
+        result = _sp.run(cmd, capture_output=False, text=True, timeout=120, cwd=Path.cwd())
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    raise typer.Exit(code=result.returncode)
+
+
+@app.command()
 def version() -> None:
     """Show version information."""
     import malspark
