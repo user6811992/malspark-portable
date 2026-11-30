@@ -36,6 +36,8 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **data_paths.py** — sys._MEIPASS-aware data file resolution for PyInstaller bundles.
 - **PyInstaller onedir bundle** — working (mock scan runs on portable exe).
 - **PyInstaller one-file exe** — working (info + mock scan + STIX output). get_project_root fixed for sys._MEIPASS.
+- **build_portable.py** — reproducible build script (onedir + onefile, --clean flag).
+- **batch_scan.py** — batch directory scanner with auto-quarantine and JSON report. Tested: found 1 SUSPICIOUS (LFM3-Omni-2B-Q8_0.gguf, chat template logic bomb).
 
 ## High value / next
 
