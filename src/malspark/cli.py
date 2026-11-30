@@ -1314,6 +1314,55 @@ def hash_cmd(
 
 
 @app.command()
+def status() -> None:
+    """Show current system status (tools, LLM server, disk)."""
+    import shutil
+
+    typer.echo("Malspark Status\n")
+    typer.echo(f"Python: {sys.version.split()[0]}")
+
+    # Tools
+    typer.echo("\nTools:")
+    tools_list = [
+        ("gguf-radar", "GGUF_RADAR_PATH", "gguf-radar"),
+        ("modelscan", "MODELSCAN_PATH", "modelscan"),
+        ("floss", "MALSPARK_FLOSS_PATH", "floss"),
+    ]
+    for name, env_var, binary in tools_list:
+        path = os.environ.get(env_var) if env_var else None
+        if not path or not Path(path).is_file():
+            path = shutil.which(binary)
+        typer.echo(f"  {name:16s} {'OK' if path else 'MISSING'}")
+
+    # LLM server
+    typer.echo("\nLLM Server:")
+    try:
+        import urllib.request
+
+        urllib.request.urlopen("http://localhost:8080/health", timeout=3)
+        typer.echo("  localhost:8080  OK")
+    except Exception:
+        typer.echo("  localhost:8080  not reachable")
+
+    # Disk
+    typer.echo("\nDisk:")
+    try:
+        usage = shutil.disk_usage(".")
+        free_gb = usage.free / (1024 ** 3)
+        typer.echo(f"  Free: {free_gb:.1f} GB")
+    except Exception:
+        typer.echo("  (unable to check)")
+
+    # Config
+    typer.echo("\nConfig:")
+    typer.echo(f"  LLM__PROVIDER: {os.environ.get('LLM__PROVIDER', '(not set)')}")
+    typer.echo(f"  SANDBOX__PROVIDER: {os.environ.get('SANDBOX__PROVIDER', '(not set)')}")
+    typer.echo(f"  STATIC__PROVIDER: {os.environ.get('STATIC__PROVIDER', '(not set)')}")
+
+    raise typer.Exit(code=0)
+
+
+@app.command()
 def version() -> None:
     """Show version information."""
     import malspark
