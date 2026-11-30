@@ -46,6 +46,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **model_diff.py** — compare two GGUF files for tampering (template, metadata, structure). Tested: detects different architectures/templates.
 - **sandboxed_preview.py** — run a model in a restricted subprocess and observe behavior. Tested: runs llama-cli in temp-only env, captures stdout/stderr/timing.
 - **hf_provenance.py** — HuggingFace model trust scorer (downloads, license, author, age, uncensored tags). Tested: meta-llama 100/100, Mir2k 45/100.
+- **hf_download_safe.py** — provenance-gated model downloader (checks score before downloading). Tested: dry-run on meta-llama (100/100, passed).
 - **web_ui.py** — Streamlit web UI for non-technical users (single file scan, batch scan, model diff).
 - **make_portable_bundle.py** — one-click zip bundle (exe + data + launcher .bat/.sh + README). Tested: 140MB bundle created.
 - **model-scan.yml** — GitHub Actions CI workflow scanning model files on PR (gguf-radar + modelscan).
