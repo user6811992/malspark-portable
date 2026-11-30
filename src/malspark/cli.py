@@ -1507,6 +1507,32 @@ def model_compare_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("backup")
+def backup_cmd(
+    source: str = typer.Argument(help="Source directory."),
+    dest: str = typer.Argument(help="Destination directory."),
+    verify: bool = typer.Option(False, "--verify", help="Verify checksums after copy."),
+) -> None:
+    """Backup model files with SHA256 checksums."""
+    import subprocess as _sp
+
+    script = _find_script("backup_models.py", "BACKUP_MODELS_SCRIPT")
+    if script is None:
+        typer.echo("backup_models.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), source, dest]
+    if verify:
+        cmd.append("--verify")
+    try:
+        result = _sp.run(cmd, capture_output=False, text=True, timeout=600, cwd=Path.cwd())
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
