@@ -1199,6 +1199,64 @@ def model_info_cmd(
     raise typer.Exit(code=0)
 
 
+@app.command("quarantine-clear")
+def quarantine_clear_cmd(
+    quarantine_dir: str = typer.Option("quarantine", "--dir", "-d", help="Quarantine directory."),
+    older_than: int = typer.Option(30, "--older-than", help="Remove entries older than N days."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be removed."),
+) -> None:
+    """Clear old quarantined files."""
+    import json as _json
+    from datetime import datetime, timedelta
+
+    qdir = Path(quarantine_dir)
+    log_path = qdir / "quarantine_log.json"
+    if not log_path.is_file():
+        typer.echo("No quarantine log found.")
+        raise typer.Exit(code=0)
+
+    try:
+        entries = _json.loads(log_path.read_text(encoding="utf-8"))
+    except _json.JSONDecodeError:
+        typer.echo("Invalid quarantine log.", err=True)
+        raise typer.Exit(code=1) from None
+
+    cutoff = datetime.now() - timedelta(days=older_than)
+    to_remove = []
+    to_keep = []
+    for e in entries:
+        ts_str = e.get("timestamp", "")
+        try:
+            ts = datetime.fromisoformat(ts_str)
+        except ValueError:
+            to_keep.append(e)
+            continue
+        if ts < cutoff:
+            to_remove.append(e)
+        else:
+            to_keep.append(e)
+
+    if not to_remove:
+        typer.echo(f"No entries older than {older_than} days.")
+        raise typer.Exit(code=0)
+
+    typer.echo(f"Entries to remove: {len(to_remove)}")
+    for e in to_remove:
+        typer.echo(f"  {Path(e.get('file', '?')).name}")
+
+    if not dry_run:
+        for e in to_remove:
+            quarantined = Path(e.get("quarantined_to", ""))
+            if quarantined.is_file():
+                quarantined.unlink(missing_ok=True)
+        log_path.write_text(_json.dumps(to_keep, indent=2), encoding="utf-8")
+        typer.echo(f"Removed {len(to_remove)} entries. {len(to_keep)} remaining.")
+    else:
+        typer.echo("[DRY RUN] No files removed.")
+
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
