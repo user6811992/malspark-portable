@@ -438,6 +438,71 @@ def hf_check(
     raise typer.Exit(code=0)
 
 
+@app.command()
+def doctor() -> None:
+    """Check the environment and report what's available for portable use."""
+    typer.echo("Malspark Portable — Environment Check\n")
+    typer.echo(f"Python: {sys.version.split()[0]}")
+
+    # Check tools
+    tools = {
+        "llama-cli": ("LLAMA_CLI_PATH", "llama-cli"),
+        "llama-server": (None, "llama-server"),
+        "gguf-radar": ("GGUF_RADAR_PATH", "gguf-radar"),
+        "modelscan": ("MODELSCAN_PATH", "modelscan"),
+        "FLOSS": ("MALSPARK_FLOSS_PATH", "floss"),
+        "ruff": (None, "ruff"),
+    }
+    typer.echo("\nTools:")
+    for name, (env_var, binary) in tools.items():
+        path = None
+        if env_var:
+            env = os.environ.get(env_var)
+            if env and Path(env).is_file():
+                path = env
+        if path is None:
+            path = shutil.which(binary)
+        status = f"  {name:16s} {'OK' if path else 'MISSING'}"
+        if path:
+            status += f"  ({path})"
+        typer.echo(status)
+
+    # Check llama-server health
+    typer.echo("\nLLM Server:")
+    try:
+        import urllib.request
+
+        req = urllib.request.urlopen("http://localhost:8080/health", timeout=3)
+        typer.echo(f"  localhost:8080  OK ({req.read().decode()[:50]})")
+    except Exception:
+        typer.echo("  localhost:8080  not reachable")
+
+    # Check data directory
+    typer.echo("\nData:")
+    try:
+        from malspark.core.paths import get_project_root
+
+        root = get_project_root()
+        typer.echo(f"  Project root: {root}")
+        data = root / "data"
+        if data.is_dir():
+            typer.echo(f"  Data dir:     {data} ({len(list(data.glob('*')))} files)")
+        else:
+            typer.echo(f"  Data dir:     MISSING ({data})")
+    except Exception as exc:
+        typer.echo(f"  Project root: error ({exc})")
+
+    # Check config
+    typer.echo("\nConfig:")
+    typer.echo(f"  LLM__PROVIDER: {os.environ.get('LLM__PROVIDER', '(not set)')}")
+    typer.echo(f"  SANDBOX__PROVIDER: {os.environ.get('SANDBOX__PROVIDER', '(not set)')}")
+    typer.echo(f"  STATIC__PROVIDER: {os.environ.get('STATIC__PROVIDER', '(not set)')}")
+    typer.echo(f"  GGUF_RADAR_PATH: {os.environ.get('GGUF_RADAR_PATH', '(not set)')}")
+    typer.echo(f"  MALSPARK_FLOSS_PATH: {os.environ.get('MALSPARK_FLOSS_PATH', '(not set)')}")
+
+    typer.echo("\nDone.")
+
+
 @app.command("batch-scan")
 def batch_scan_cmd(
     directory: str = typer.Argument(help="Directory to scan for model files."),
