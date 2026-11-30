@@ -756,6 +756,33 @@ def mithridatium_check_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("verify")
+def verify_cmd(
+    skip_ruff: bool = typer.Option(False, "--skip-ruff", help="Skip ruff check."),
+    skip_mock: bool = typer.Option(False, "--skip-mock", help="Skip mock scan."),
+) -> None:
+    """Run the full test matrix (compileall + import + mock scan + ruff)."""
+    import subprocess as _sp
+
+    script = _find_script("verify_changes.py", "VERIFY_CHANGES_SCRIPT")
+    if script is None:
+        typer.echo("verify_changes.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script)]
+    if skip_ruff:
+        cmd.append("--skip-ruff")
+    if skip_mock:
+        cmd.append("--skip-mock")
+    try:
+        result = _sp.run(cmd, capture_output=False, text=True, timeout=600, cwd=Path.cwd())
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def preview(
     path: str = typer.Argument(help="Path to a model file to preview in a restricted environment."),
