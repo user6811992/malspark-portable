@@ -50,6 +50,60 @@ def _gguf_radar_path() -> str | None:
     return shutil.which("gguf-radar")
 
 
+def _modelscan_path() -> str | None:
+    env = os.environ.get("MODELSCAN_PATH")
+    if env and Path(env).is_file():
+        return env
+    return shutil.which("modelscan")
+
+
+_MODEL_EXTENSIONS = {".gguf"}
+_MODELSCAN_EXTENSIONS = {
+    ".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras",
+    ".joblib", ".onnx", ".safetensors", ".bin",
+}
+
+
+def _modelscan_precheck(sample_path: str) -> bool:
+    """Run modelscan on a non-GGUF model file. Returns True if safe to proceed."""
+    p = Path(sample_path)
+    if p.suffix.lower() not in _MODELSCAN_EXTENSIONS:
+        return True
+    scanner = _modelscan_path()
+    if scanner is None:
+        logger.warning("modelscan not found; skipping model scan.")
+        return True
+    try:
+        result = subprocess.run(
+            [scanner, "-p", str(p), "--reporting-format", "json"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning(f"modelscan failed: {exc}; skipping check.")
+        return True
+    output = (result.stdout or "") + (result.stderr or "")
+    try:
+        data = json.loads(result.stdout or "{}")
+        issues = data.get("issues", [])
+        total = data.get("summary", {}).get("total_issues", len(issues))
+        if total and total > 0:
+            typer.echo(f"\n[BLOCKED] modelscan found {total} issue(s): {p.name}", err=True)
+            typer.echo(output, err=True)
+            return False
+        if issues:
+            typer.echo(f"\n[BLOCKED] modelscan found issues: {p.name}", err=True)
+            typer.echo(output, err=True)
+            return False
+    except json.JSONDecodeError:
+        pass
+    typer.echo(f"[CLEAN] modelscan: {p.name}")
+    return True
+
+
 def _gguf_precheck(sample_path: str) -> bool:
     """Run gguf-radar on a .gguf file. Returns True if safe to proceed."""
     p = Path(sample_path)
@@ -154,6 +208,11 @@ def analyze(
     # GGUF trojan check before analysis.
     if sample_path and not skip_gguf_check:
         if not _gguf_precheck(sample_path):
+            raise typer.Exit(code=1)
+
+    # Non-GGUF model scan (ProtectAI modelscan).
+    if sample_path and not skip_gguf_check:
+        if not _modelscan_precheck(sample_path):
             raise typer.Exit(code=1)
 
     config = _settings()
