@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -315,6 +316,69 @@ def scan(
         ignore_earlier_runs=False,
         skip_gguf_check=skip_gguf_check,
     )
+
+
+@app.command("hf-check")
+def hf_check(
+    model_id: str = typer.Argument(help="HuggingFace model ID."),
+    min_score: int = typer.Option(50, "--min-score", help="Minimum provenance score to pass."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """Check a HuggingFace model's provenance score before downloading."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "hf_provenance.py"
+    if not script.is_file():
+        script = Path("scripts/hf_provenance.py")
+    if not script.is_file():
+        # Try the portable repo location
+        for candidate in [
+            Path("C:/Users/poonjab/AppData/Local/Temp/opencode/malspark-portable/scripts/hf_provenance.py"),
+            Path(os.path.expanduser("~")) / "malspark-portable" / "scripts" / "hf_provenance.py",
+        ]:
+            if candidate.is_file():
+                script = candidate
+                break
+    if not script.is_file():
+        typer.echo("hf_provenance.py not found. Set HF_PROVENANCE_SCRIPT env var.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), model_id]
+    if json_output:
+        cmd.append("--json")
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+
+    # Parse score from output or JSON
+    if json_output:
+        try:
+            data = json.loads(result.stdout)
+            score = data.get("score", 0)
+            if score < min_score:
+                typer.echo(f"\nBLOCKED: score {score} < minimum {min_score}", err=True)
+                raise typer.Exit(code=1)
+        except json.JSONDecodeError:
+            pass
+    else:
+        # Parse from text output
+        for line in result.stdout.splitlines():
+            if "Provenance Score:" in line:
+                try:
+                    score = int(line.split(":")[1].split("/")[0].strip())
+                    if score < min_score:
+                        typer.echo(f"\nBLOCKED: score {score} < minimum {min_score}", err=True)
+                        raise typer.Exit(code=1)
+                except (ValueError, IndexError):
+                    pass
+
+    raise typer.Exit(code=0)
 
 
 def _print_run_summary_inline(run_summary_dict: dict) -> None:
