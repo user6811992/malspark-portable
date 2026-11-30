@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -17,11 +18,8 @@ MODEL_EXTENSIONS = {".gguf", ".pkl", ".pickle", ".pt", ".pth", ".h5", ".onnx", "
 
 
 def score_file(path: Path) -> dict:
-    """Score a model file's provenance if possible."""
     result = {"file": str(path), "name": path.name, "size_mb": round(path.stat().st_size / (1024 * 1024), 1)}
     if path.suffix.lower() == ".gguf":
-        import os
-
         radar = os.environ.get("GGUF_RADAR_PATH")
         if not radar:
             import shutil
@@ -34,16 +32,13 @@ def score_file(path: Path) -> dict:
                 import re
 
                 verdicts = re.findall(r"\[(CLEAN|SUSPICIOUS|MALICIOUS)\]", output, re.IGNORECASE)
-                if verdicts:
-                    result["verdict"] = verdicts[0].upper()
-                else:
-                    result["verdict"] = "UNKNOWN"
+                result["verdict"] = verdicts[0].upper() if verdicts else "UNKNOWN"
             except Exception:
                 result["verdict"] = "ERROR"
         else:
             result["verdict"] = "NO_SCANNER"
     else:
-        result["verdict"] = "N/A (non-GGUF)"
+        result["verdict"] = "N/A"
     return result
 
 
@@ -67,10 +62,10 @@ def main() -> int:
     if args.json:
         print(json.dumps(results, indent=2))
     else:
-        print(f"{'File':<60} {'Size (MB)':>10} {'Verdict':>12}")
-        print("-" * 85)
+        print(f"{'File':<55} {'Size (MB)':>10} {'Verdict':>12}")
+        print("-" * 80)
         for r in results:
-            print(f"{r['name']:<60} {r['size_mb']:>10} {r['verdict']:>12}")
+            print(f"{r['name']:<55} {r['size_mb']:>10} {r['verdict']:>12}")
 
     return 0
 
