@@ -729,6 +729,34 @@ def sanitize_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command("mithridatium-check")
+def mithridatium_check_cmd(
+    path: str = typer.Argument(help="Path to a model file to check for backdoors."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """Check a model for backdoors using Mithridatium (optional, research-grade)."""
+    import subprocess as _sp
+
+    script = _find_script("mithridatium_intake_gate.py", "MITHRIDATIUM_SCRIPT")
+    if script is None:
+        typer.echo("mithridatium_intake_gate.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), path]
+    if json_output:
+        cmd.append("--json")
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def preview(
     path: str = typer.Argument(help="Path to a model file to preview in a restricted environment."),
