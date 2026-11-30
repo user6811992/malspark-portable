@@ -1416,6 +1416,65 @@ def env_cmd(
 
 
 @app.command()
+def health() -> None:
+    """Check overall system health."""
+    import shutil
+
+    typer.echo("Malspark Health Check\n")
+    ok = True
+
+    # Python
+    typer.echo(f"Python: {sys.version.split()[0]} OK")
+
+    # Core imports
+    try:
+        import malspark  # noqa: F401
+
+        typer.echo("Core imports: OK")
+    except Exception as exc:
+        typer.echo(f"Core imports: FAIL ({exc})")
+        ok = False
+
+    # Tools
+    health_tools = [
+        ("gguf-radar", "GGUF_RADAR_PATH", "gguf-radar"),
+        ("modelscan", "MODELSCAN_PATH", "modelscan"),
+    ]
+    for name, env_var, binary in health_tools:
+        path = os.environ.get(env_var) if env_var else None
+        if not path or not Path(path).is_file():
+            path = shutil.which(binary)
+        if path:
+            typer.echo(f"{name}: OK")
+        else:
+            typer.echo(f"{name}: MISSING (optional)")
+
+    # LLM server
+    try:
+        import urllib.request
+
+        urllib.request.urlopen("http://localhost:8080/health", timeout=3)
+        typer.echo("LLM server: OK")
+    except Exception:
+        typer.echo("LLM server: not reachable (optional)")
+
+    # Disk
+    try:
+        usage = shutil.disk_usage(".")
+        free_gb = usage.free / (1024 ** 3)
+        if free_gb < 1:
+            typer.echo(f"Disk: LOW ({free_gb:.1f} GB free)")
+            ok = False
+        else:
+            typer.echo(f"Disk: OK ({free_gb:.1f} GB free)")
+    except Exception:
+        typer.echo("Disk: unknown")
+
+    typer.echo(f"\nOverall: {'HEALTHY' if ok else 'ISSUES FOUND'}")
+    raise typer.Exit(code=0 if ok else 1)
+
+
+@app.command()
 def version() -> None:
     """Show version information."""
     import malspark
