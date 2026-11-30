@@ -1053,6 +1053,22 @@ def _release(malspark_app: MalsparkApp | None) -> None:
 
 
 @app.command()
+def version() -> None:
+    """Show version information."""
+    import malspark
+
+    typer.echo("Malspark Portable")
+    typer.echo(f"Python: {sys.version.split()[0]}")
+    try:
+        if hasattr(malspark, "__version__"):
+            typer.echo(f"Package: {malspark.__version__}")
+        else:
+            typer.echo("Package: (dev)")
+    except Exception:
+        typer.echo("Package: (dev)")
+
+
+@app.command()
 def info() -> None:
     """Show current configuration and registered components."""
     from malspark.core.container import ServiceContainer
