@@ -1,4 +1,4 @@
-"""Run all checks: compile, imports, mock scan, ruff.
+"""Run all checks (compile, imports, mock, ruff) in one command.
 
 Usage:
     python scripts/check_all.py
