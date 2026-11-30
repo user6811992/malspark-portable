@@ -111,6 +111,7 @@ def main() -> int:
     parser.add_argument("--html", type=Path, help="Write HTML report to file")
     parser.add_argument("--quarantine", type=Path, default=Path("quarantine"), help="Move malicious/suspicious files here (default: ./quarantine/)")
     parser.add_argument("--no-quarantine", action="store_true", help="Disable auto-quarantine")
+    parser.add_argument("--dry-run", action="store_true", help="Show what would be quarantined without moving files")
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
     args = parser.parse_args()
 
@@ -145,18 +146,26 @@ def main() -> int:
     # Quarantine (auto by default)
     if not args.no_quarantine:
         quarantined = 0
-        for r in results:
-            if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"):
+        bad_results = [r for r in results if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES")]
+        if args.dry_run:
+            if bad_results:
+                print(f"\n[DRY RUN] Would quarantine {len(bad_results)} file(s) to {args.quarantine}/:")
+                for r in bad_results:
+                    print(f"  {Path(r['file']).name} ({r['verdict']})")
+            else:
+                print("\n[DRY RUN] No files would be quarantined (all clean).")
+        else:
+            for r in bad_results:
                 src = Path(r["file"])
                 dst = args.quarantine / src.name
                 args.quarantine.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(dst))
                 quarantined += 1
                 print(f"  Quarantined: {src.name} -> {dst}")
-        if quarantined:
-            print(f"\nAuto-quarantined {quarantined} file(s) to {args.quarantine}/")
-        else:
-            print("\nNo files quarantined (all clean).")
+            if quarantined:
+                print(f"\nAuto-quarantined {quarantined} file(s) to {args.quarantine}/")
+            else:
+                print("\nNo files quarantined (all clean).")
 
     # JSON report
     if args.json:
