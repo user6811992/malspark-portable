@@ -38,6 +38,9 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **PyInstaller one-file exe** — working (info + mock scan + STIX output). get_project_root fixed for sys._MEIPASS.
 - **build_portable.py** — reproducible build script (onedir + onefile, --clean flag).
 - **batch_scan.py** — batch directory scanner with auto-quarantine and JSON report. Tested: found 1 SUSPICIOUS (LFM3-Omni-2B-Q8_0.gguf, chat template logic bomb).
+- **malspark-portable.spec** — PyInstaller spec file for reproducible one-file builds.
+- **test_intake_gates.py** — intake gate test script (compiles + runs gates on clean files). All pass.
+- **data_paths.py** — sys._MEIPASS-aware data resolution (6 paths updated).
 
 ## High value / next
 
