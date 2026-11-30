@@ -1390,6 +1390,31 @@ def update_check_cmd() -> None:
     raise typer.Exit(code=0)
 
 
+@app.command("env")
+def env_cmd(
+    all_vars: bool = typer.Option(False, "--all", help="Show all environment variables."),
+) -> None:
+    """Show Malspark-relevant environment variables."""
+    if all_vars:
+        for key in sorted(os.environ):
+            typer.echo(f"  {key}={os.environ[key]}")
+        raise typer.Exit(code=0)
+
+    vars_list = [
+        "LLM__PROVIDER", "LLM__MODEL", "LLM__API_KEY", "LLM__BASE_URL",
+        "SANDBOX__PROVIDER", "STATIC__PROVIDER",
+        "GGUF_RADAR_PATH", "MODELSCAN_PATH", "MALSPARK_FLOSS_PATH",
+        "LLAMA_CLI_PATH", "LLAMA_SERVER_PATH",
+        "HF_TOKEN",
+    ]
+    for var in vars_list:
+        val = os.environ.get(var, "(not set)")
+        if "KEY" in var or "TOKEN" in var or "SECRET" in var:
+            val = "***" if val != "(not set)" else val
+        typer.echo(f"  {var:28s} = {val}")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
