@@ -1257,6 +1257,42 @@ def quarantine_clear_cmd(
     raise typer.Exit(code=0)
 
 
+@app.command("report")
+def report_cmd(
+    directory: str = typer.Argument(help="Directory to generate report for."),
+    output: str = typer.Option("report.md", "--output", "-o", help="Output file."),
+    format: str = typer.Option("markdown", "--format", "-f", help="Format: markdown or json."),
+) -> None:
+    """Generate a summary report of model files in a directory."""
+    import subprocess as _sp
+
+    script = _find_script("summarize_models.py", "SUMMARIZE_MODELS_SCRIPT")
+    if script is None:
+        typer.echo("summarize_models.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), directory]
+    if format == "json":
+        cmd += ["--json", output]
+    else:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        raise typer.Exit(code=result.returncode)
+
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
