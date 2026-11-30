@@ -21,3 +21,16 @@ def data_dir() -> Path:
 def data_file(name: str) -> Path:
     """A single file under the bundled data directory."""
     return data_dir() / name
+
+
+def scripts_dir() -> Path:
+    """The directory holding Malspark's bundled scripts."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass) / "scripts"
+    return Path(__file__).resolve().parents[3] / "scripts"
+
+
+def script_file(name: str) -> Path:
+    """A single file under the bundled scripts directory."""
+    return scripts_dir() / name
