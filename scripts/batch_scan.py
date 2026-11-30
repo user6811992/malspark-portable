@@ -108,6 +108,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Batch scan model files")
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", type=Path, help="Write JSON report to file")
+    parser.add_argument("--html", type=Path, help="Write HTML report to file")
     parser.add_argument("--quarantine", type=Path, help="Move malicious files here")
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
     args = parser.parse_args()
@@ -158,6 +159,24 @@ def main() -> int:
     if args.json:
         args.json.write_text(json.dumps(results, indent=2), encoding="utf-8")
         print(f"\nReport written to {args.json}")
+
+    # HTML report
+    if args.html:
+        rows = ""
+        for r in results:
+            color = {"CLEAN": "green", "MALICIOUS": "red", "SUSPICIOUS": "orange", "ISSUES": "orange", "ERROR": "gray", "SKIP": "gray"}.get(r["verdict"], "gray")
+            rows += f'<tr><td>{r["file"]}</td><td style="color:{color};font-weight:bold">{r["verdict"]}</td><td>{r["detail"][:100]}</td></tr>\n'
+        html = f"""<!DOCTYPE html>
+<html><head><title>Batch Scan Report</title>
+<style>body{{font-family:sans-serif;margin:2em}} table{{border-collapse:collapse;width:100%}} th,td{{border:1px solid #ccc;padding:8px;text-align:left}} th{{background:#f0f0f0}}</style>
+</head><body>
+<h1>Batch Scan Report</h1>
+<p>Scanned {len(results)} file(s). Summary: {dict(counts)}</p>
+<table><tr><th>File</th><th>Verdict</th><th>Detail</th></tr>
+{rows}</table>
+</body></html>"""
+        args.html.write_text(html, encoding="utf-8")
+        print(f"HTML report written to {args.html}")
 
     # Exit code: 1 if any malicious/suspicious/issues found
     bad = sum(1 for r in results if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"))
