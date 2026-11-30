@@ -550,6 +550,40 @@ def batch_scan_cmd(
     raise typer.Exit(code=result.returncode)
 
 
+@app.command()
+def models(
+    directory: str = typer.Argument(help="Directory to list models from."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """List available models in a directory with provenance scores."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "models_list.py"
+    if not script.is_file():
+        script = Path("scripts/models_list.py")
+    if not script.is_file():
+        env = os.environ.get("MODELS_LIST_SCRIPT")
+        if env and Path(env).is_file():
+            script = Path(env)
+    if not script.is_file():
+        typer.echo("models_list.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), directory]
+    if json_output:
+        cmd.append("--json")
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command("hf-download")
 def hf_download(
     model_id: str = typer.Argument(help="HuggingFace model ID to download safely."),
