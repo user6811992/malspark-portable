@@ -438,6 +438,53 @@ def hf_check(
     raise typer.Exit(code=0)
 
 
+@app.command("batch-scan")
+def batch_scan_cmd(
+    directory: str = typer.Argument(help="Directory to scan for model files."),
+    quarantine: str | None = typer.Option(None, "--quarantine", "-q", help="Quarantine directory."),
+    no_quarantine: bool = typer.Option(False, "--no-quarantine", help="Disable auto-quarantine."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be quarantined."),
+    json_output: str | None = typer.Option(None, "--json", "-j", help="Write JSON report to file."),
+    html_output: str | None = typer.Option(None, "--html", help="Write HTML report to file."),
+    skip_gguf_check: bool = typer.Option(False, "--skip-gguf-check", help="Skip gguf-radar check."),
+) -> None:
+    """Batch scan a directory of model files with intake gates."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "batch_scan.py"
+    if not script.is_file():
+        script = Path("scripts/batch_scan.py")
+    if not script.is_file():
+        env = os.environ.get("BATCH_SCAN_SCRIPT")
+        if env and Path(env).is_file():
+            script = Path(env)
+    if not script.is_file():
+        typer.echo("batch_scan.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), directory]
+    if quarantine:
+        cmd += ["--quarantine", quarantine]
+    if no_quarantine:
+        cmd.append("--no-quarantine")
+    if dry_run:
+        cmd.append("--dry-run")
+    if json_output:
+        cmd += ["--json", json_output]
+    if html_output:
+        cmd += ["--html", html_output]
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command("hf-download")
 def hf_download(
     model_id: str = typer.Argument(help="HuggingFace model ID to download safely."),
