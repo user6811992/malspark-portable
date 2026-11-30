@@ -40,6 +40,7 @@ def build_onefile() -> int:
         "--onefile", "--name", "malspark-portable",
         "--add-data", "data;data",
         "--add-data", "scripts;scripts",
+        "--add-data", "tools;tools",
         "--add-data", "src/malspark/agents/prompts;malspark/agents/prompts",
         "--collect-all", "rfc3987_syntax",
         "--collect-submodules", "malspark",
@@ -47,14 +48,15 @@ def build_onefile() -> int:
         "-y",
     ]
     return run(cmd)
-
-
+ 
+ 
 def build_onedir() -> int:
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--onedir", "--name", "malspark-portable",
         "--add-data", "data;data",
         "--add-data", "scripts;scripts",
+        "--add-data", "tools;tools",
         "--add-data", "src/malspark/agents/prompts;malspark/agents/prompts",
         "--collect-all", "rfc3987_syntax",
         "--collect-submodules", "malspark",
@@ -62,8 +64,8 @@ def build_onedir() -> int:
         "-y",
     ]
     return run(cmd)
-
-
+ 
+ 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build portable Malspark bundle")
     parser.add_argument("--onedir", action="store_true", help="Build directory bundle only")

@@ -34,3 +34,16 @@ def scripts_dir() -> Path:
 def script_file(name: str) -> Path:
     """A single file under the bundled scripts directory."""
     return scripts_dir() / name
+
+
+def tools_dir() -> Path:
+    """The directory holding bundled external tools (FLOSS, gguf-radar, etc.)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass) / "tools"
+    return Path(__file__).resolve().parents[3] / "tools"
+
+
+def tool_file(name: str) -> Path:
+    """A single file under the bundled tools directory."""
+    return tools_dir() / name
