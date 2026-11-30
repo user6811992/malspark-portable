@@ -1,0 +1,168 @@
+"""Batch scan a directory of model files with Malspark + gguf-radar + modelscan.
+
+Usage:
+    python scripts/batch_scan.py ./models/
+    python scripts/batch_scan.py ./models/ --json report.json
+    python scripts/batch_scan.py ./models/ --quarantine ./quarantine/
+
+Scans every file, runs the appropriate intake gate, and prints a summary.
+Malicious files can be moved to a quarantine directory.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+MODEL_EXTENSIONS = {
+    ".gguf", ".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras",
+    ".joblib", ".onnx", ".safetensors", ".bin",
+}
+
+
+def find_tool(name: str, env_var: str) -> str | None:
+    import os
+
+    env = os.environ.get(env_var)
+    if env and Path(env).is_file():
+        return env
+    import shutil as _sh
+
+    return _sh.which(name)
+
+
+def scan_one(path: Path) -> dict:
+    """Scan a single file. Returns a result dict."""
+    result = {"file": str(path), "verdict": "UNKNOWN", "detail": ""}
+    suffix = path.suffix.lower()
+
+    if suffix == ".gguf":
+        radar = find_tool("gguf-radar", "GGUF_RADAR_PATH")
+        if radar:
+            try:
+                r = subprocess.run(
+                    [radar, "scan", str(path)],
+                    capture_output=True, text=True, timeout=300,
+                )
+                output = (r.stdout or "") + (r.stderr or "")
+                import re
+
+                verdicts = re.findall(r"\[(CLEAN|SUSPICIOUS|MALICIOUS)\]", output, re.IGNORECASE)
+                if verdicts:
+                    if "MALICIOUS" in [v.upper() for v in verdicts]:
+                        result["verdict"] = "MALICIOUS"
+                    elif "SUSPICIOUS" in [v.upper() for v in verdicts]:
+                        result["verdict"] = "SUSPICIOUS"
+                    else:
+                        result["verdict"] = "CLEAN"
+                else:
+                    result["verdict"] = "ERROR"
+                    result["detail"] = "no verdict parsed"
+                result["detail"] = output.strip()[-200:]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                result["verdict"] = "ERROR"
+                result["detail"] = str(exc)
+        else:
+            result["verdict"] = "SKIP"
+            result["detail"] = "gguf-radar not found"
+    elif suffix in {".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras", ".joblib", ".onnx", ".safetensors", ".bin"}:
+        scanner = find_tool("modelscan", "MODELSCAN_PATH")
+        if scanner:
+            try:
+                r = subprocess.run(
+                    [scanner, "-p", str(path), "--reporting-format", "json"],
+                    capture_output=True, text=True, timeout=300,
+                    encoding="utf-8", errors="replace",
+                )
+                output = (r.stdout or "") + (r.stderr or "")
+                try:
+                    data = json.loads(r.stdout or "{}")
+                    total = data.get("summary", {}).get("total_issues", 0)
+                    issues = data.get("issues", [])
+                    if total > 0 or issues:
+                        result["verdict"] = "ISSUES"
+                    else:
+                        result["verdict"] = "CLEAN"
+                except json.JSONDecodeError:
+                    result["verdict"] = "ERROR"
+                    result["detail"] = "unparseable output"
+                result["detail"] = output.strip()[-200:]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                result["verdict"] = "ERROR"
+                result["detail"] = str(exc)
+        else:
+            result["verdict"] = "SKIP"
+            result["detail"] = "modelscan not found"
+    else:
+        result["verdict"] = "SKIP"
+        result["detail"] = "not a model file"
+
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Batch scan model files")
+    parser.add_argument("directory", type=Path, help="Directory to scan")
+    parser.add_argument("--json", type=Path, help="Write JSON report to file")
+    parser.add_argument("--quarantine", type=Path, help="Move malicious files here")
+    parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
+    args = parser.parse_args()
+
+    if not args.directory.is_dir():
+        print(f"Not a directory: {args.directory}", file=sys.stderr)
+        return 2
+
+    exts = set(args.extensions) if args.extensions else MODEL_EXTENSIONS
+    files = sorted(
+        p for p in args.directory.rglob("*")
+        if p.is_file() and p.suffix.lower() in exts
+    )
+
+    if not files:
+        print("No model files found.")
+        return 0
+
+    print(f"Scanning {len(files)} file(s)...\n")
+    results = []
+    for f in files:
+        r = scan_one(f)
+        results.append(r)
+        icon = {"CLEAN": "OK", "MALICIOUS": "BAD", "SUSPICIOUS": "WARN", "ISSUES": "WARN", "ERROR": "ERR", "SKIP": "SKIP"}.get(r["verdict"], "?")
+        print(f"  [{icon}] {r['verdict']:12s} {f.name}")
+
+    # Summary
+    from collections import Counter
+
+    counts = Counter(r["verdict"] for r in results)
+    print(f"\nSummary: {dict(counts)}")
+
+    # Quarantine
+    if args.quarantine:
+        quarantined = 0
+        for r in results:
+            if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"):
+                src = Path(r["file"])
+                dst = args.quarantine / src.name
+                args.quarantine.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dst))
+                quarantined += 1
+                print(f"  Quarantined: {src.name} -> {dst}")
+        if quarantined:
+            print(f"\nQuarantined {quarantined} file(s) to {args.quarantine}")
+
+    # JSON report
+    if args.json:
+        args.json.write_text(json.dumps(results, indent=2), encoding="utf-8")
+        print(f"\nReport written to {args.json}")
+
+    # Exit code: 1 if any malicious/suspicious/issues found
+    bad = sum(1 for r in results if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
