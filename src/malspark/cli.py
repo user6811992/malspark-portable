@@ -381,6 +381,45 @@ def hf_check(
     raise typer.Exit(code=0)
 
 
+@app.command()
+def preview(
+    path: str = typer.Argument(help="Path to a model file to preview in a restricted environment."),
+    prompt: str = typer.Option("Hello", "--prompt", "-p", help="Test prompt."),
+    timeout: int = typer.Option(60, "--timeout", "-t", help="Timeout in seconds."),
+    json_output: bool = typer.Option(False, "--json", help="Output JSON."),
+) -> None:
+    """Run a model in a restricted subprocess and observe its behavior."""
+    import subprocess as _sp
+
+    script = Path(__file__).resolve().parent.parent.parent / "scripts" / "sandboxed_preview.py"
+    if not script.is_file():
+        script = Path("scripts/sandboxed_preview.py")
+    if not script.is_file():
+        for candidate in [
+            Path("C:/Users/poonjab/AppData/Local/Temp/opencode/malspark-portable/scripts/sandboxed_preview.py"),
+        ]:
+            if candidate.is_file():
+                script = candidate
+                break
+    if not script.is_file():
+        typer.echo("sandboxed_preview.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), path, "--prompt", prompt, "--timeout", str(timeout)]
+    if json_output:
+        cmd.append("--json")
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(result.stdout)
+    if result.stderr:
+        typer.echo(result.stderr, err=True)
+    raise typer.Exit(code=result.returncode)
+
+
 def _print_run_summary_inline(run_summary_dict: dict) -> None:
     """Print a compact inline summary from the run_summary dict."""
     neg = run_summary_dict.get("negotiation", {})
