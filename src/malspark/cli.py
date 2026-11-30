@@ -44,7 +44,6 @@ def _settings() -> Settings:
     return Settings()
 
 
-@app.command()
 def _gguf_radar_path() -> str | None:
     env = os.environ.get("GGUF_RADAR_PATH")
     if env and Path(env).is_file():
