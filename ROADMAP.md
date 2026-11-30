@@ -44,6 +44,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **data_paths.py** — sys._MEIPASS-aware data resolution (6 paths updated).
 - **ci_model_scan.py** — simulate CI model-scan pipeline locally (gguf-radar + modelscan). Tested: 22 scanned, 1 flagged (LFM3-Omni).
 - **model_diff.py** — compare two GGUF files for tampering (template, metadata, structure). Tested: detects different architectures/templates.
+- **preview CLI command** — sandboxed model preview via `malspark preview <file>`. Runs in restricted subprocess.
 - **sandboxed_preview.py** — run a model in a restricted subprocess and observe behavior. Tested: runs llama-cli in temp-only env, captures stdout/stderr/timing.
 - **hf_provenance.py** — HuggingFace model trust scorer (downloads, license, author, age, uncensored tags). Tested: meta-llama 100/100, Mir2k 45/100.
 - **hf_download_safe.py** — provenance-gated model downloader (checks score before downloading). Tested: dry-run on meta-llama (100/100, passed).
