@@ -1594,6 +1594,44 @@ def hf_search_cmd(
     raise typer.Exit(code=0)
 
 
+@app.command("hf-models")
+def hf_models_cmd(
+    directory: str = typer.Argument(help="Directory to scan for models."),
+    min_score: int = typer.Option(0, "--min-score", help="Minimum provenance score."),
+) -> None:
+    """List models with HuggingFace provenance scores."""
+    import json as _json
+    import subprocess as _sp
+
+    script = _find_script("models_list.py", "MODELS_LIST_SCRIPT")
+    if script is None:
+        typer.echo("models_list.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), directory, "--json"]
+    try:
+        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    try:
+        data = _json.loads(result.stdout or "[]")
+    except _json.JSONDecodeError:
+        typer.echo(result.stdout)
+        raise typer.Exit(code=result.returncode) from None
+
+    typer.echo(f"{'File':<50} {'Size (MB)':>10} {'Verdict':>12}")
+    typer.echo("-" * 75)
+    for r in data:
+        name = r.get("name", "?")
+        size = r.get("size_mb", 0)
+        verdict = r.get("verdict", "?")
+        typer.echo(f"{name:<50} {size:>10} {verdict:>12}")
+    typer.echo(f"\n{len(data)} model(s)")
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
