@@ -499,6 +499,18 @@ def doctor() -> None:
     except Exception as exc:
         typer.echo(f"  Project root: error ({exc})")
 
+    # Check bundled dirs (MEIPASS-aware)
+    try:
+        from malspark.core.data_paths import scripts_dir, tools_dir
+
+        sd = scripts_dir()
+        typer.echo("\nBundled:")
+        typer.echo(f"  Scripts dir:  {sd} ({'OK' if sd.is_dir() else 'MISSING'})")
+        td = tools_dir()
+        typer.echo(f"  Tools dir:    {td} ({'OK' if td.is_dir() else 'MISSING'})")
+    except Exception as exc:
+        typer.echo(f"  Bundled: error ({exc})")
+
     # Check config
     typer.echo("\nConfig:")
     typer.echo(f"  LLM__PROVIDER: {os.environ.get('LLM__PROVIDER', '(not set)')}")
