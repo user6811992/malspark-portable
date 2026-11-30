@@ -1474,6 +1474,35 @@ def health() -> None:
     raise typer.Exit(code=0 if ok else 1)
 
 
+@app.command("model-compare")
+def model_compare_cmd(
+    file_a: str = typer.Argument(help="First model file."),
+    file_b: str = typer.Argument(help="Second model file."),
+    hf_a: str | None = typer.Option(None, "--hf-a", help="HF model ID for file A."),
+    hf_b: str | None = typer.Option(None, "--hf-b", help="HF model ID for file B."),
+) -> None:
+    """Compare two model files (metadata, size, provenance)."""
+    import subprocess as _sp
+
+    script = _find_script("compare_models.py", "COMPARE_MODELS_SCRIPT")
+    if script is None:
+        typer.echo("compare_models.py not found.", err=True)
+        raise typer.Exit(code=1)
+
+    cmd = [sys.executable, str(script), file_a, file_b]
+    if hf_a:
+        cmd += ["--hf-a", hf_a]
+    if hf_b:
+        cmd += ["--hf-b", hf_b]
+    try:
+        result = _sp.run(cmd, capture_output=False, text=True, timeout=300, cwd=Path.cwd())
+    except (OSError, _sp.TimeoutExpired) as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    raise typer.Exit(code=result.returncode)
+
+
 @app.command()
 def version() -> None:
     """Show version information."""
