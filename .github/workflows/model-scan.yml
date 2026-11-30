@@ -1,0 +1,74 @@
+name: model-scan
+
+on:
+  pull_request:
+    paths:
+      - "**/*.gguf"
+      - "**/*.pkl"
+      - "**/*.pickle"
+      - "**/*.pt"
+      - "**/*.pth"
+      - "**/*.h5"
+      - "**/*.onnx"
+      - "**/*.safetensors"
+      - "**/*.bin"
+
+jobs:
+  scan-models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install scanners
+        run: |
+          python -m pip install --upgrade pip
+          pip install git+https://github.com/Root0ne/gguf-radar
+          pip install modelscan
+
+      - name: Get changed model files
+        id: changed
+        run: |
+          git diff --name-only origin/${{ github.base_ref }}...HEAD -- '*.gguf' '*.pkl' '*.pickle' '*.pt' '*.pth' '*.h5' '*.onnx' '*.safetensors' '*.bin' > changed_files.txt
+          echo "files=$(cat changed_files.txt | tr '\n' ' ')" >> $GITHUB_OUTPUT
+          echo "count=$(wc -l < changed_files.txt)" >> $GITHUB_OUTPUT
+
+      - name: Scan GGUF files with gguf-radar
+        if: steps.changed.outputs.count != '0'
+        run: |
+          EXIT=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            echo "=== Scanning $f ==="
+            gguf-radar scan "$f" || EXIT=1
+          done < <(grep '\.gguf$' changed_files.txt || true)
+          echo "gguf_exit=$EXIT" >> $GITHUB_ENV
+
+      - name: Scan other model files with modelscan
+        if: steps.changed.outputs.count != '0'
+        run: |
+          EXIT=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            echo "=== Scanning $f ==="
+            modelscan -p "$f" --reporting-format json || EXIT=1
+          done < <(grep -v '\.gguf$' changed_files.txt || true)
+          echo "modelscan_exit=$EXIT" >> $GITHUB_ENV
+
+      - name: Fail if any model is malicious
+        if: steps.changed.outputs.count != '0'
+        run: |
+          if [ "${{ env.gguf_exit }}" = "1" ] || [ "${{ env.modelscan_exit }}" = "1" ]; then
+            echo "::error::One or more model files failed the security scan."
+            exit 1
+          fi
+          echo "All model files passed security scan."
+
+      - name: No model files changed
+        if: steps.changed.outputs.count == '0'
+        run: echo "No model files changed in this PR."
