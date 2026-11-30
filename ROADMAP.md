@@ -35,6 +35,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **CLI integration** — `analyze`/`scan` auto-run gguf-radar on .gguf and modelscan on other model formats before analysis; `--skip-gguf-check` to bypass.
 - **data_paths.py** — sys._MEIPASS-aware data file resolution for PyInstaller bundles.
 - **PyInstaller onedir bundle** — working (mock scan runs on portable exe).
+- **PyInstaller one-file exe** — working (info + mock scan + STIX output). get_project_root fixed for sys._MEIPASS.
 
 ## High value / next
 
