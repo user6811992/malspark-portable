@@ -109,7 +109,8 @@ def main() -> int:
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", type=Path, help="Write JSON report to file")
     parser.add_argument("--html", type=Path, help="Write HTML report to file")
-    parser.add_argument("--quarantine", type=Path, help="Move malicious files here")
+    parser.add_argument("--quarantine", type=Path, default=Path("quarantine"), help="Move malicious/suspicious files here (default: ./quarantine/)")
+    parser.add_argument("--no-quarantine", action="store_true", help="Disable auto-quarantine")
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
     args = parser.parse_args()
 
@@ -141,8 +142,8 @@ def main() -> int:
     counts = Counter(r["verdict"] for r in results)
     print(f"\nSummary: {dict(counts)}")
 
-    # Quarantine
-    if args.quarantine:
+    # Quarantine (auto by default)
+    if not args.no_quarantine:
         quarantined = 0
         for r in results:
             if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"):
@@ -153,7 +154,9 @@ def main() -> int:
                 quarantined += 1
                 print(f"  Quarantined: {src.name} -> {dst}")
         if quarantined:
-            print(f"\nQuarantined {quarantined} file(s) to {args.quarantine}")
+            print(f"\nAuto-quarantined {quarantined} file(s) to {args.quarantine}/")
+        else:
+            print("\nNo files quarantined (all clean).")
 
     # JSON report
     if args.json:
