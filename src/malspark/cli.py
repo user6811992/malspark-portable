@@ -76,6 +76,38 @@ def _find_script(name: str, env_var: str) -> Path | None:
     return None
 
 
+def _run_script(script: Path, args: list[str], **kwargs) -> int:
+    """Run a script, handling PyInstaller bundle mode."""
+    import sys as _sys
+
+    meipass = getattr(_sys, "_MEIPASS", None)
+    if meipass:
+        # In bundle mode, import and call main() directly
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(script.stem, str(script))
+        if spec is None or spec.loader is None:
+            return 1
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if hasattr(mod, "main"):
+            # Temporarily set sys.argv for argparse
+            old_argv = _sys.argv
+            _sys.argv = [str(script)] + args
+            try:
+                return mod.main()
+            finally:
+                _sys.argv = old_argv
+        return 1
+    else:
+        # Dev mode: use subprocess
+        import subprocess as _sp
+
+        cmd = [_sys.executable, str(script)] + args
+        result = _sp.run(cmd, **kwargs)
+        return result.returncode
+
+
 _MODEL_EXTENSIONS = {".gguf"}
 _MODELSCAN_EXTENSIONS = {
     ".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras",
@@ -548,34 +580,41 @@ def batch_scan_cmd(
     skip_gguf_check: bool = typer.Option(False, "--skip-gguf-check", help="Skip gguf-radar check."),
 ) -> None:
     """Batch scan a directory of model files with intake gates."""
-    import subprocess as _sp
-
     script = _find_script("batch_scan.py", "BATCH_SCAN_SCRIPT")
     if script is None:
         typer.echo("batch_scan.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), directory]
+    args = [directory]
     if quarantine:
-        cmd += ["--quarantine", quarantine]
+        args += ["--quarantine", quarantine]
     if no_quarantine:
-        cmd.append("--no-quarantine")
+        args.append("--no-quarantine")
     if dry_run:
-        cmd.append("--dry-run")
+        args.append("--dry-run")
     if json_output:
-        cmd += ["--json", json_output]
+        args += ["--json", json_output]
     if html_output:
-        cmd += ["--html", html_output]
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args += ["--html", html_output]
 
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        import subprocess as _sp
+
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 @app.command()
@@ -593,21 +632,28 @@ def models(
         typer.echo("models_list.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), directory, "--sort", sort_by]
+    args = [directory, "--sort", sort_by]
     if json_output:
-        cmd.append("--json")
+        args.append("--json")
     if filter_ext:
-        cmd += ["--filter", filter_ext]
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args += ["--filter", filter_ext]
 
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 @app.command("hf-download")
@@ -661,21 +707,28 @@ def diff_cmd(
         typer.echo("model_diff.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), file_a, file_b]
+    args = [file_a, file_b]
     if json_output:
-        cmd += ["--json", json_output]
+        args += ["--json", json_output]
     if html_output:
-        cmd += ["--html", html_output]
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args += ["--html", html_output]
 
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 @app.command()
@@ -739,27 +792,34 @@ def sanitize_cmd(
         typer.echo("gguf_sanitize.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), path, "-o", output]
+    args = [path, "-o", output]
     if strip_template:
-        cmd.append("--strip-template")
+        args.append("--strip-template")
     if replace_template:
-        cmd += ["--replace-template", replace_template]
+        args += ["--replace-template", replace_template]
     if keep_last_duplicate:
-        cmd.append("--keep-last-duplicate")
+        args.append("--keep-last-duplicate")
     if verify:
-        cmd.append("--verify")
+        args.append("--verify")
     if json_output:
-        cmd.append("--json")
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args.append("--json")
 
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 @app.command("mithridatium-check")
@@ -832,19 +892,26 @@ def preview(
         typer.echo("sandboxed_preview.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), path, "--prompt", prompt, "--timeout", str(timeout)]
+    args = [path, "--prompt", prompt, "--timeout", str(timeout)]
     if json_output:
-        cmd.append("--json")
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args.append("--json")
 
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        typer.echo(result.stdout)
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 def _print_run_summary_inline(run_summary_dict: dict) -> None:
@@ -1275,26 +1342,26 @@ def report_cmd(
         typer.echo("summarize_models.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), directory]
+    args = [directory]
     if format == "json":
-        cmd += ["--json", output]
+        args += ["--json", output]
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
     else:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
         typer.echo(result.stdout)
         if result.stderr:
             typer.echo(result.stderr, err=True)
-        raise typer.Exit(code=result.returncode)
+        rc = result.returncode
 
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
-
-    typer.echo(result.stdout)
-    if result.stderr:
-        typer.echo(result.stderr, err=True)
-    raise typer.Exit(code=result.returncode)
+    raise typer.Exit(code=rc)
 
 
 @app.command("hash")
@@ -1493,18 +1560,25 @@ def model_compare_cmd(
         typer.echo("compare_models.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), file_a, file_b]
+    args = [file_a, file_b]
     if hf_a:
-        cmd += ["--hf-a", hf_a]
+        args += ["--hf-a", hf_a]
     if hf_b:
-        cmd += ["--hf-b", hf_b]
-    try:
-        result = _sp.run(cmd, capture_output=False, text=True, timeout=300, cwd=Path.cwd())
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+        args += ["--hf-b", hf_b]
 
-    raise typer.Exit(code=result.returncode)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        rc = _run_script(script, args)
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=False, text=True, timeout=300, cwd=Path.cwd())
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        rc = result.returncode
+
+    raise typer.Exit(code=rc)
 
 
 @app.command("backup")
@@ -1608,18 +1682,35 @@ def hf_models_cmd(
         typer.echo("models_list.py not found.", err=True)
         raise typer.Exit(code=1)
 
-    cmd = [sys.executable, str(script), directory, "--json"]
-    try:
-        result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
-    except (OSError, _sp.TimeoutExpired) as exc:
-        typer.echo(f"Failed: {exc}", err=True)
-        raise typer.Exit(code=1) from None
+    args = [directory, "--json"]
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        import contextlib
+        import io
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _run_script(script, args)
+        output = buf.getvalue()
+        rc = 0
+    else:
+        cmd = [sys.executable, str(script)] + args
+        try:
+            result = _sp.run(cmd, capture_output=True, text=True, timeout=300)
+        except (OSError, _sp.TimeoutExpired) as exc:
+            typer.echo(f"Failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        output = result.stdout
+        if result.stderr:
+            typer.echo(result.stderr, err=True)
+        rc = result.returncode
 
     try:
-        data = _json.loads(result.stdout or "[]")
+        data = _json.loads(output or "[]")
     except _json.JSONDecodeError:
-        typer.echo(result.stdout)
-        raise typer.Exit(code=result.returncode) from None
+        typer.echo(output)
+        raise typer.Exit(code=rc) from None
 
     typer.echo(f"{'File':<50} {'Size (MB)':>10} {'Verdict':>12}")
     typer.echo("-" * 75)

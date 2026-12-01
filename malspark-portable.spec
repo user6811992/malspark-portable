@@ -1,62 +1,37 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the portable Malspark one-file build.
+from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all
 
-Build with:
-    pyinstaller malspark-portable.spec
+datas = [('data', 'data'), ('scripts', 'scripts'), ('tools', 'tools'), ('src/malspark/agents/prompts', 'malspark/agents/prompts')]
+binaries = []
+hiddenimports = []
+hiddenimports += collect_submodules('malspark')
+tmp_ret = collect_all('rfc3987_syntax')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
-Or via the build script:
-    python scripts/build_portable.py --onefile
-"""
-
-import sys
-from pathlib import Path
-
-block_cipher = None
 
 a = Analysis(
-    ["src/malspark/cli.py"],
-    pathex=["src"],
-    binaries=[],
-    datas=[
-        ("data", "data"),
-        ("src/malspark/agents/prompts", "malspark/agents/prompts"),
-    ],
-    hiddenimports=[
-        "malspark.providers.static.generic_mcp",
-        "malspark.providers.static.capa_yara",
-        "malspark.providers.static.null",
-        "malspark.providers.static.r2",
-        "malspark.providers.static.ghidra.provider",
-    ],
+    ['src/malspark/cli.py'],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
     noarchive=False,
+    optimize=0,
 )
-
-# Collect data files from packages with embedded data.
-from PyInstaller.utils.hooks import collect_all
-
-for pkg in ["rfc3987_syntax"]:
-    tmp_ret = collect_all(pkg)
-    a.datas += tmp_ret[0]
-    a.binaries += tmp_ret[1]
-    a.hiddenimports += tmp_ret[2]
-
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
     a.scripts,
     a.binaries,
-    a.zipfiles,
     a.datas,
     [],
-    name="malspark-portable",
+    name='malspark-portable',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
