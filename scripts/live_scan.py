@@ -97,6 +97,11 @@ def main() -> int:
         type=Path,
         help="File to analyze (default: the model path)",
     )
+    parser.add_argument(
+        "--allow-large-sample",
+        action="store_true",
+        help="Allow scanning the model file itself when it is larger than 1 GB",
+    )
     parser.add_argument("--port", type=int, default=8080, help="Server port")
     parser.add_argument("--ctx", type=int, default=4096, help="Context size")
     parser.add_argument("--ngl", type=int, default=99, help="GPU layers")
@@ -129,6 +134,18 @@ def main() -> int:
     sample = args.sample or args.model
     if not sample.is_file():
         print(f"ERROR: Sample not found: {sample}", file=sys.stderr)
+        return 1
+    if (
+        args.sample is None
+        and args.model.stat().st_size > 1_000_000_000
+        and not args.allow_large_sample
+    ):
+        print(
+            "ERROR: the model is larger than 1 GB and --sample was not given; "
+            "scanning the model file itself is very slow. Pass --sample <small file> "
+            "or --allow-large-sample to proceed.",
+            file=sys.stderr,
+        )
         return 1
 
     llama_server = find_llama_server()
