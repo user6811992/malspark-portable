@@ -92,3 +92,37 @@ def test_manifest_accumulates_across_runs(tmp_path):
 
     manifest = json.loads((quarantine / "quarantine-manifest.json").read_text(encoding="utf-8"))
     assert [entry["verdict"] for entry in manifest["entries"]] == ["MALICIOUS", "SUSPICIOUS"]
+
+
+def test_html_report_escapes_dynamic_values_and_shows_quarantine(tmp_path):
+    result = {
+        "file": str(tmp_path / "<script>.gguf"),
+        "verdict": "MALICIOUS",
+        "detail": "<img src=x onerror=alert(1)>",
+        "sha256": "a" * 64,
+        "quarantined_path": str(tmp_path / "quarantine" / "moved.gguf"),
+    }
+    quarantine_info = {
+        "moved": 1,
+        "skipped": 0,
+        "manifest": str(tmp_path / "quarantine" / "quarantine-manifest.json"),
+        "entries": [
+            {
+                "original_path": str(tmp_path / "<script>.gguf"),
+                "quarantined_path": str(tmp_path / "quarantine" / "moved.gguf"),
+                "sha256": "a" * 64,
+                "verdict": "MALICIOUS",
+                "quarantined_at": "2026-12-01T00:00:00Z",
+            }
+        ],
+    }
+
+    page = batch_scan.render_html([result], directory=tmp_path, quarantine_info=quarantine_info)
+
+    assert "<script>" not in page
+    assert "&lt;script&gt;" in page
+    assert "&lt;img src=x onerror=alert(1)&gt;" in page
+    assert "MALICIOUS" in page
+    assert "Quarantine" in page
+    assert "a" * 64 in page
+    assert "quarantine-manifest.json" in page

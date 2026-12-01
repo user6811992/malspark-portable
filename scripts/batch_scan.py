@@ -5,16 +5,20 @@ Usage:
     python scripts/batch_scan.py ./models/ --json report.json
     python scripts/batch_scan.py ./models/ --quarantine ./quarantine/
     python scripts/batch_scan.py ./models/ --quarantine ./quarantine/ --dry-run
+    python scripts/batch_scan.py ./models/ --html report.html
 
 Scans every file, runs the appropriate intake gate, and prints a summary.
 Selected verdicts can be moved to a quarantine directory; every move is
 recorded in a manifest with the original path, SHA-256, verdict, and timestamps.
+An optional self-contained HTML report carries the same results and quarantine
+details for a non-technical reader.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import shutil
 import subprocess
@@ -264,10 +268,126 @@ def quarantine_results(
     }
 
 
+_HTML_STYLE = """
+body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 2rem; color: #1f2328; }
+h1 { margin-bottom: 0.25rem; }
+.meta { color: #57606a; margin-bottom: 1.5rem; }
+.summary { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+.card { border: 1px solid #d0d7de; border-radius: 8px; padding: 0.75rem 1rem; min-width: 8rem; }
+.card strong { display: block; font-size: 1.5rem; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 1.5rem; }
+th, td { border: 1px solid #d0d7de; padding: 0.5rem 0.65rem;
+  text-align: left; vertical-align: top; }
+th { background: #f6f8fa; }
+code { font-size: 0.85rem; word-break: break-all; }
+.verdict-clean { color: #1a7f37; font-weight: 600; }
+.verdict-malicious, .verdict-issues { color: #cf222e; font-weight: 600; }
+.verdict-suspicious, .verdict-error { color: #9a6700; font-weight: 600; }
+.verdict-skip, .verdict-unknown { color: #57606a; }
+.empty { color: #57606a; font-style: italic; }
+"""
+
+
+def _verdict_class(verdict: str) -> str:
+    key = "".join(ch for ch in verdict.lower() if ch.isalnum())
+    return f"verdict-{key or 'unknown'}"
+
+
+def render_html(
+    results: list[dict],
+    *,
+    directory: Path,
+    quarantine_info: dict | None = None,
+) -> str:
+    """A self-contained HTML report with every dynamic value escaped."""
+    from collections import Counter
+
+    counts = Counter(str(result.get("verdict", "UNKNOWN")) for result in results)
+    generated = _utc_now()
+    cards = "".join(
+        f'<div class="card"><span>{html.escape(verdict)}</span>'
+        f"<strong>{count}</strong></div>"
+        for verdict, count in sorted(counts.items())
+    )
+
+    rows = []
+    for result in results:
+        file_name = html.escape(Path(str(result.get("file", ""))).name)
+        verdict = html.escape(str(result.get("verdict", "UNKNOWN")))
+        detail = html.escape(str(result.get("detail", ""))[:500])
+        sha = html.escape(str(result.get("sha256", "")))
+        quarantined = html.escape(str(result.get("quarantined_path", "")))
+        target = html.escape(str(result.get("quarantine_target", "")))
+        if not quarantined and target:
+            quarantined = f"{target} (dry run)"
+        rows.append(
+            "<tr>"
+            f"<td>{file_name}</td>"
+            f'<td class="{_verdict_class(str(result.get("verdict", "")))}">{verdict}</td>'
+            f"<td><code>{sha}</code></td>"
+            f"<td><code>{quarantined}</code></td>"
+            f"<td>{detail}</td>"
+            "</tr>"
+        )
+    table = (
+        "<table><thead><tr><th>File</th><th>Verdict</th><th>SHA-256</th>"
+        "<th>Quarantined path</th><th>Detail</th></tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
+
+    quarantine_section = ""
+    if quarantine_info:
+        manifest = html.escape(str(quarantine_info.get("manifest") or ""))
+        moved = int(quarantine_info.get("moved", 0))
+        skipped = int(quarantine_info.get("skipped", 0))
+        mode = "dry run" if quarantine_info.get("dry_run") else "moved"
+        quarantine_section = (
+            "<h2>Quarantine</h2>"
+            f"<p>{moved} file(s) {html.escape(mode)}; {skipped} skipped.</p>"
+            + (f"<p>Manifest: <code>{manifest}</code></p>" if manifest else "")
+        )
+        entries = quarantine_info.get("entries") or []
+        if entries:
+            entry_rows = "".join(
+                "<tr>"
+                f"<td><code>{html.escape(str(entry.get('original_path', '')))}</code></td>"
+                f"<td><code>{html.escape(str(entry.get('quarantined_path', '')))}</code></td>"
+                f"<td><code>{html.escape(str(entry.get('sha256', '')))}</code></td>"
+                f"<td>{html.escape(str(entry.get('verdict', '')))}</td>"
+                f"<td>{html.escape(str(entry.get('quarantined_at', '')))}</td>"
+                "</tr>"
+                for entry in entries
+            )
+            quarantine_section += (
+                "<table><thead><tr><th>Original</th><th>Quarantined</th><th>SHA-256</th>"
+                "<th>Verdict</th><th>When</th></tr></thead><tbody>"
+                + entry_rows
+                + "</tbody></table>"
+            )
+
+    return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        f"<title>Malspark batch scan - {html.escape(str(directory))}</title>"
+        f"<style>{_HTML_STYLE}</style></head><body>"
+        "<h1>Malspark batch scan</h1>"
+        f'<p class="meta">Directory: <code>{html.escape(str(directory))}</code>'
+        f" &middot; Generated: {html.escape(generated)}</p>"
+        f'<div class="summary">{cards or "<span class=\"empty\">No files scanned.</span>"}</div>'
+        f"{table}"
+        f"{quarantine_section}"
+        "<p class=\"meta\">Heuristic scan results are not a safety proof. "
+        "Do not use a model that failed the canary with <code>--auto-approve</code>.</p>"
+        "</body></html>"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Batch scan model files")
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", type=Path, help="Write JSON report to file")
+    parser.add_argument("--html", type=Path, help="Write a self-contained HTML report")
     parser.add_argument("--quarantine", type=Path, help="Move selected files here")
     parser.add_argument(
         "--quarantine-verdicts",
@@ -354,6 +474,14 @@ def main() -> int:
     if args.json:
         args.json.write_text(json.dumps(results, indent=2), encoding="utf-8")
         print(f"\nReport written to {args.json}")
+
+    # HTML report
+    if args.html:
+        args.html.write_text(
+            render_html(results, directory=args.directory, quarantine_info=quarantine_info),
+            encoding="utf-8",
+        )
+        print(f"HTML report written to {args.html}")
 
     # Exit code: 1 if any malicious/suspicious/issues found
     bad = sum(1 for r in results if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"))
