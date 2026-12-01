@@ -80,7 +80,11 @@ def scan_one(path: Path) -> dict:
                 )
                 output = (r.stdout or "") + (r.stderr or "")
                 try:
-                    data = json.loads(r.stdout or "{}")
+                    _out = r.stdout or ""
+                    _s = _out.find("{")
+                    _e = _out.rfind("}")
+                    _json_str = _out[_s : _e + 1] if _s != -1 and _e > _s else _out
+                    data = json.loads(_json_str or "{}")
                     total = data.get("summary", {}).get("total_issues", 0)
                     issues = data.get("issues", [])
                     if total > 0 or issues:
