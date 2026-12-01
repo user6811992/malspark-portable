@@ -105,7 +105,7 @@ def main() -> int:
     env = os.environ.copy()
     result = subprocess.run(
         [malspark, "scan", str(args.model), "--output", args.output, "--report", args.report],
-        timeout=600,
+        timeout=1800,
         env=env,
     )
 
