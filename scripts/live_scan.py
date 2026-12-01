@@ -42,6 +42,8 @@ def main() -> int:
     parser.add_argument("--output", default="scan_output.json", help="Output JSON file")
     parser.add_argument("--report", default="scan_report.md", help="Output report file")
     parser.add_argument("--model-name", help="Model name for LLM (default: derived from filename)")
+    parser.add_argument("--max-iterations", type=int, default=5, help="Max analysis iterations (default: 5)")
+    parser.add_argument("--timeout", type=int, default=1800, help="Scan timeout in seconds (default: 1800)")
     args = parser.parse_args()
 
     if not LLAMA_SERVER.is_file():
@@ -103,9 +105,10 @@ def main() -> int:
     # Run the scan
     print(f"\nRunning malspark scan on: {args.model}")
     env = os.environ.copy()
+    cmd = [malspark, "scan", str(args.model), "--output", args.output, "--report", args.report, "-i", str(args.max_iterations)]
     result = subprocess.run(
-        [malspark, "scan", str(args.model), "--output", args.output, "--report", args.report],
-        timeout=1800,
+        cmd,
+        timeout=args.timeout,
         env=env,
     )
 
