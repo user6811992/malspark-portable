@@ -70,6 +70,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
 - **batch_scan.py HTML report** — added --html flag for HTML summary report.
 - **malspark-portable.spec** — PyInstaller spec file for reproducible one-file builds.
 - **test_intake_gates.py** — intake gate test script (compiles + runs gates on clean files). All pass.
+- **test_modelscan_pickle.py** — validates modelscan detects pickle deserialization attacks (CVE-2024-24590 ClearML RCE). Malicious pickle blocked, clean passes.
 - **data_paths.py** — sys._MEIPASS-aware data resolution (6 paths updated).
 - **ci_model_scan.py** — simulate CI model-scan pipeline locally (gguf-radar + modelscan). Tested: 22 scanned, 1 flagged (LFM3-Omni).
 - **model_diff.py** — compare two GGUF files for tampering (template, metadata, structure). Tested: detects different architectures/templates.
