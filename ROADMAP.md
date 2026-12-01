@@ -28,6 +28,35 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-29.
   drop-in scanner). License compatible (MIT).
 - **Root0ne/gguf-radar** (see ROADMAP high-value) — primary GGUF trojan scanner.
 
+## GitHub intel findings (2026-11-30)
+
+### High value
+- **ggml-org/llama.cpp** — Our runtime. Security advisories: malicious GGUF buffer
+  overflow via vocab (GHSA-8wwf-w4qm-gpqr), RPC server RCE (CVE-2026-137567).
+  Windows Defender false positives on binaries. → Add to intel watch. Our
+  gguf-radar scan should also flag llama.cpp version compat.
+- **rohitg00/rea** — "Reverse engineer anything with agents." This IS our
+  reverse-engineering MCP tool. agentmemory (evidence-first OS for agents) and
+  agentbrain also relevant. → Study agent orchestration for Malspark's
+  multi-agent analysis pipeline.
+- **opensetlabs/openset-llm** — Patches for ik_llama.cpp, PTQ1 quantization,
+  kernel optimizations. → Monitor for performance patches to speed up 9B+
+  model scanning.
+
+### Medium value
+- **volcengine (ByteDance)** — ArkClaw malware detection, AI security. verl had
+  deserialization vuln (CVE-2025-50461). → Watch for new detection techniques.
+- **clearml** — Had CVE-2024-24590 (pickle deserialization RCE). → Use as test
+  case for modelscan gate validation.
+- **erkamyaman/safe-anything** — Rust vulnerability scanner (XSS, SQLi, secrets,
+  CVEs, AI agent setups). → Study rule patterns for static analysis.
+- **google-gemini/gemini-cli-security** — LLM-based security analysis extension.
+  → Watch for new techniques.
+
+### Low / not relevant
+- netflix, seldonio, feast-dev, quixiai, flyteorg, copilotkit, mvanhorn — not
+  directly relevant to malware analysis or model security.
+
 ## Done (recent)
 
 - **gguf_intake_gate.py** — pre-analysis GGUF trojan scanner wrapper (exit 0=CLEAN, 1=blocked, 2=error). Tested on Windows.
