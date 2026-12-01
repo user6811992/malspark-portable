@@ -90,7 +90,12 @@ def main() -> int:
         "--model",
         type=Path,
         default=Path(default_model) if default_model else None,
-        help="Model file to scan (or set MALSPARK_LIVE_MODEL)",
+        help="Model the LLM server serves (or set MALSPARK_LIVE_MODEL)",
+    )
+    parser.add_argument(
+        "--sample",
+        type=Path,
+        help="File to analyze (default: the model path)",
     )
     parser.add_argument("--port", type=int, default=8080, help="Server port")
     parser.add_argument("--ctx", type=int, default=4096, help="Context size")
@@ -120,6 +125,10 @@ def main() -> int:
         return 1
     if not args.model.is_file():
         print(f"ERROR: Model not found: {args.model}", file=sys.stderr)
+        return 1
+    sample = args.sample or args.model
+    if not sample.is_file():
+        print(f"ERROR: Sample not found: {sample}", file=sys.stderr)
         return 1
 
     llama_server = find_llama_server()
@@ -186,12 +195,12 @@ def main() -> int:
     python = find_python()
     print(f"\nUsing Python: {python}")
     print(f"Using Malspark: {malspark}")
-    print(f"\nRunning malspark scan on: {args.model}")
+    print(f"\nRunning malspark scan on: {sample}")
     env = os.environ.copy()
     cmd = [
         malspark,
         "scan",
-        str(args.model),
+        str(sample),
         "--output",
         args.output,
         "--report",
