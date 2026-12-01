@@ -55,10 +55,12 @@ def main() -> int:
     model_name = args.model_name or args.model.stem
 
     # Set environment variables for local LLM
+    # Note: LLM config uses nested keys: llm.openai.base_url, llm.openai.expert_model, etc.
     os.environ["LLM__PROVIDER"] = "openai"
-    os.environ["LLM__BASE_URL"] = f"http://localhost:{args.port}/v1"
-    os.environ["LLM__API_KEY"] = "dummy"
-    os.environ["LLM__MODEL"] = model_name
+    os.environ["LLM__OPENAI__BASE_URL"] = f"http://localhost:{args.port}/v1"
+    os.environ["LLM__OPENAI__API_KEY"] = "dummy"
+    os.environ["LLM__OPENAI__EXPERT_MODEL"] = model_name
+    os.environ["LLM__OPENAI__JUDGE_MODEL"] = model_name
     os.environ["SANDBOX__PROVIDER"] = "mock"
     os.environ["STATIC__PROVIDER"] = "ghidra"
     if GGUF_RADAR.is_file():
@@ -66,8 +68,9 @@ def main() -> int:
 
     print(f"Environment configured for local LLM:")
     print(f"  LLM__PROVIDER = openai")
-    print(f"  LLM__BASE_URL = http://localhost:{args.port}/v1")
-    print(f"  LLM__MODEL = {model_name}")
+    print(f"  LLM__OPENAI__BASE_URL = http://localhost:{args.port}/v1")
+    print(f"  LLM__OPENAI__EXPERT_MODEL = {model_name}")
+    print(f"  LLM__OPENAI__JUDGE_MODEL = {model_name}")
     print(f"  SANDBOX__PROVIDER = mock")
     print(f"  STATIC__PROVIDER = ghidra")
     if GGUF_RADAR.is_file():

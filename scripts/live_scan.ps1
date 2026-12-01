@@ -30,9 +30,10 @@ $modelName = [System.IO.Path]::GetFileNameWithoutExtension($Model)
 
 # Set environment variables for local LLM
 $env:LLM__PROVIDER = "openai"
-$env:LLM__BASE_URL = "http://localhost:$Port/v1"
-$env:LLM__API_KEY = "dummy"
-$env:LLM__MODEL = $modelName
+$env:LLM__OPENAI__BASE_URL = "http://localhost:$Port/v1"
+$env:LLM__OPENAI__API_KEY = "dummy"
+$env:LLM__OPENAI__EXPERT_MODEL = $modelName
+$env:LLM__OPENAI__JUDGE_MODEL = $modelName
 $env:SANDBOX__PROVIDER = "mock"
 $env:STATIC__PROVIDER = "ghidra"
 if (Test-Path $ggufRadar) {
@@ -41,8 +42,9 @@ if (Test-Path $ggufRadar) {
 
 Write-Host "Environment configured for local LLM:"
 Write-Host "  LLM__PROVIDER = openai"
-Write-Host "  LLM__BASE_URL = http://localhost:$Port/v1"
-Write-Host "  LLM__MODEL = $modelName"
+Write-Host "  LLM__OPENAI__BASE_URL = http://localhost:$Port/v1"
+Write-Host "  LLM__OPENAI__EXPERT_MODEL = $modelName"
+Write-Host "  LLM__OPENAI__JUDGE_MODEL = $modelName"
 Write-Host "  SANDBOX__PROVIDER = mock"
 Write-Host "  STATIC__PROVIDER = ghidra"
 
