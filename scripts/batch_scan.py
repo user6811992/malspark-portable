@@ -103,7 +103,11 @@ def scan_one(path: Path) -> dict:
                 )
                 output = (r.stdout or "") + (r.stderr or "")
                 try:
-                    data = json.loads(r.stdout or "{}")
+                    _out = r.stdout or ""
+                    _s = _out.find("{")
+                    _e = _out.rfind("}")
+                    _json_str = _out[_s : _e + 1] if _s != -1 and _e > _s else _out
+                    data = json.loads(_json_str or "{}")
                     total = data.get("summary", {}).get("total_issues", 0)
                     issues = data.get("issues", [])
                     if total > 0 or issues:
@@ -388,7 +392,17 @@ def main() -> int:
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", type=Path, help="Write JSON report to file")
     parser.add_argument("--html", type=Path, help="Write a self-contained HTML report")
-    parser.add_argument("--quarantine", type=Path, help="Move selected files here")
+    parser.add_argument(
+        "--quarantine",
+        type=Path,
+        default=Path("quarantine"),
+        help="Move selected files here (default: ./quarantine/)",
+    )
+    parser.add_argument(
+        "--no-quarantine",
+        action="store_true",
+        help="Disable auto-quarantine",
+    )
     parser.add_argument(
         "--quarantine-verdicts",
         default=",".join(DEFAULT_QUARANTINE_VERDICTS),
@@ -402,7 +416,7 @@ def main() -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="With --quarantine, show planned moves without moving anything",
+        help="Show planned moves without moving anything",
     )
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
     args = parser.parse_args()
@@ -421,7 +435,7 @@ def main() -> int:
         parser.error(f"unknown quarantine verdict(s): {', '.join(sorted(unknown))}")
 
     exts = set(args.extensions) if args.extensions else MODEL_EXTENSIONS
-    quarantine_root = args.quarantine.resolve() if args.quarantine else None
+    quarantine_root = args.quarantine.resolve() if not args.no_quarantine else None
     files = sorted(
         p for p in args.directory.rglob("*")
         if p.is_file()
@@ -447,9 +461,9 @@ def main() -> int:
     counts = Counter(r["verdict"] for r in results)
     print(f"\nSummary: {dict(counts)}")
 
-    # Quarantine
+    # Quarantine (auto by default; --no-quarantine disables it)
     quarantine_info = None
-    if args.quarantine:
+    if not args.no_quarantine:
         quarantine_info = quarantine_results(
             results,
             args.quarantine,
@@ -467,6 +481,8 @@ def main() -> int:
                     print(f"  {Path(r['file']).name} -> {r['quarantined_path']}")
                 elif r.get("quarantine_target"):
                     print(f"  {Path(r['file']).name} -> {r['quarantine_target']} (dry run)")
+        else:
+            print("\nNo files quarantined (all clean).")
         if quarantine_info["skipped"]:
             print(f"Quarantine skipped {quarantine_info['skipped']} file(s); see results")
 

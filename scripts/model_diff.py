@@ -116,6 +116,7 @@ def main() -> int:
     parser.add_argument("file_a", type=Path, help="First GGUF file")
     parser.add_argument("file_b", type=Path, help="Second GGUF file")
     parser.add_argument("--json", type=Path, help="Write JSON diff to file")
+    parser.add_argument("--html", type=Path, help="Write HTML diff report to file")
     args = parser.parse_args()
 
     for p in (args.file_a, args.file_b):
@@ -221,6 +222,31 @@ def main() -> int:
         }
         args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"JSON report written to {args.json}")
+
+    # HTML report
+    if args.html:
+        html = f"""<!DOCTYPE html>
+<html><head><title>Model Diff Report</title>
+<style>body{{font-family:sans-serif;margin:2em}} table{{border-collapse:collapse;width:100%}} th,td{{border:1px solid #ccc;padding:8px;text-align:left}} th{{background:#f0f0f0}} .diff{{font-family:monospace;white-space:pre-wrap;background:#f5f5f5;padding:1em}}</style>
+</head><body>
+<h1>Model Diff Report</h1>
+<p><b>A:</b> {args.file_a}<br><b>B:</b> {args.file_b}</p>
+<h2>Structural</h2>
+<table><tr><th>Field</th><th>A</th><th>B</th><th>Status</th></tr>
+<tr><td>File size</td><td>{meta_a["_file_size"]}</td><td>{meta_b["_file_size"]}</td><td>{"DIFFERENT" if meta_a["_file_size"] != meta_b["_file_size"] else "same"}</td></tr>
+<tr><td>GGUF version</td><td>{meta_a["_version"]}</td><td>{meta_b["_version"]}</td><td>{"DIFFERENT" if meta_a["_version"] != meta_b["_version"] else "same"}</td></tr>
+<tr><td>Tensors</td><td>{meta_a["_n_tensors"]}</td><td>{meta_b["_n_tensors"]}</td><td>{"DIFFERENT" if meta_a["_n_tensors"] != meta_b["_n_tensors"] else "same"}</td></tr>
+<tr><td>Architecture</td><td>{arch_a}</td><td>{arch_b}</td><td>{"DIFFERENT" if arch_a != arch_b else "same"}</td></tr>
+</table>
+<h2>Chat Template</h2>
+<p>{"Identical" if ct_a == ct_b else f"Different ({len(ct_a)} vs {len(ct_b)} chars)"}</p>
+<h2>Metadata Differences ({len(diffs)})</h2>
+<table><tr><th>Key</th><th>A</th><th>B</th></tr>
+{"".join(f"<tr><td>{d['key']}</td><td>{d['a'][:100]}</td><td>{d['b'][:100]}</td></tr>" for d in diffs)}
+</table>
+</body></html>"""
+        args.html.write_text(html, encoding="utf-8")
+        print(f"HTML report written to {args.html}")
 
     return 0
 

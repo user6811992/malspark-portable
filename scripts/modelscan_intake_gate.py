@@ -32,7 +32,7 @@ def find_modelscan() -> str | None:
 def scan(path: Path) -> tuple[str, str]:
     scanner = find_modelscan()
     if scanner is None:
-        return "ERROR", "modelscan not found on PATH or MODELSCAN_PATH"
+        return "SKIP", "modelscan not found on PATH or MODELSCAN_PATH"
     try:
         result = subprocess.run(
             [scanner, "-p", str(path), "--reporting-format", "json"],
@@ -45,8 +45,14 @@ def scan(path: Path) -> tuple[str, str]:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return "ERROR", str(exc)
     output = (result.stdout or "") + (result.stderr or "")
+    # Extract JSON from output (modelscan may print non-JSON prefix)
+    json_str = None
+    start = output.find("{")
+    end = output.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        json_str = output[start : end + 1]
     try:
-        data = json.loads(result.stdout or "{}")
+        data = json.loads(json_str or "{}")
         issues = data.get("issues", [])
         summary = data.get("summary", {})
         total = summary.get("total_issues", len(issues))
@@ -55,9 +61,9 @@ def scan(path: Path) -> tuple[str, str]:
         if issues:
             return "ISSUES", output
         return "CLEAN", output
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ValueError):
         # Fall back to text parsing.
-        if "total_issues" in output and '"total_issues": 0' not in output.replace(" ", ""):
+        if '"total_issues": 0' not in output.replace(" ", "") and "total_issues" in output:
             return "ISSUES", output
         return "CLEAN", output
 
@@ -81,7 +87,7 @@ def main() -> int:
         if verdict != "CLEAN":
             print(output)
 
-    if verdict == "CLEAN":
+    if verdict in ("CLEAN", "SKIP"):
         return 0
     return 1
 

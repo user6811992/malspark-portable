@@ -1,5 +1,30 @@
 > **Portable fork** of [Root0ne/Malspark](https://github.com/Root0ne/Malspark). Adds Windows portability, Python 3.13/3.15 compatibility, per-file scanning, FLOSS + gguf-radar integration, and a no-Docker quick start. Upstream sync runs daily. See [PORTABLE.md](PORTABLE.md) and [ROADMAP.md](ROADMAP.md).
 
+## Portable fork features
+
+- **No Docker required** — runs natively on Windows with Python 3.13+.
+- **Per-file scanning** — `malspark scan <path>` hashes and analyzes a single file without pre-staging.
+- **GGUF trojan detection** — `gguf_intake_gate.py` wraps gguf-radar; blocks MALICIOUS/SUSPICIOUS before analysis.
+- **Non-GGUF model scanning** — `modelscan_intake_gate.py` wraps ProtectAI modelscan for pickle/PyTorch/etc.
+- **HuggingFace provenance** — `hf_provenance.py` scores model trust (downloads, license, author, age).
+- **Batch scanning** — `malspark batch-scan <dir>` with auto-quarantine, `--dry-run`, `--html`, `--json`.
+- **Model diffing** — `malspark diff a.gguf b.gguf` compares templates/metadata for tampering.
+- **Sandboxed preview** — `malspark preview <file>` runs a model in a restricted subprocess.
+- **Sanitize** — `malspark sanitize` strips poisoned chat templates and cleans metadata.
+- **Web UI** — `streamlit run scripts/web_ui.py` for non-technical users.
+- **Portable exe** — single-file Windows exe via PyInstaller (`scripts/build_portable.py`).
+- **Doctor** — `malspark doctor` checks environment health.
+
+### Quick start (Windows)
+
+```powershell
+git clone https://github.com/user6811992/malspark-portable.git
+cd malspark-portable
+uv sync
+uv run malspark doctor
+uv run malspark scan path\to\model.gguf --mock
+```
+
 <p align="center">
   <img src="apps/docs/public/assets/logo.svg" alt="Malspark" width="112">
 </p>

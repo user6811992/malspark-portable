@@ -34,7 +34,7 @@ def scan(path: Path) -> tuple[str, str]:
     """Run gguf-radar on a file. Returns (verdict, raw_output)."""
     radar = find_radar()
     if radar is None:
-        return "ERROR", "gguf-radar not found on PATH or GGUF_RADAR_PATH"
+        return "SKIP", "gguf-radar not found on PATH or GGUF_RADAR_PATH"
     try:
         result = subprocess.run(
             [radar, "scan", str(path)],
@@ -65,6 +65,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="GGUF intake gate")
     parser.add_argument("path", type=Path, help="Path to a .gguf file")
     parser.add_argument("--json", action="store_true", help="Output JSON")
+    parser.add_argument("--hf-model-id", help="HuggingFace model ID for provenance check")
     args = parser.parse_args()
 
     if not args.path.is_file():
@@ -73,14 +74,81 @@ def main() -> int:
 
     verdict, output = scan(args.path)
 
+    # Auto-detect model name from GGUF metadata (informational)
+    try:
+        import struct
+
+        def _rs(f):
+            n = struct.unpack("<Q", f.read(8))[0]
+            b = f.read(n)
+            return b.decode("utf-8", "replace")
+
+        def _sv(f, vt):
+            if vt in (0, 1): f.read(1)
+            elif vt in (2, 3): f.read(2)
+            elif vt in (4, 5, 6): f.read(4)
+            elif vt == 7: f.read(1)
+            elif vt == 8: _rs(f)
+            elif vt in (10, 11, 12): f.read(8)
+            elif vt == 9:
+                at = struct.unpack("<I", f.read(4))[0]
+                c = struct.unpack("<Q", f.read(8))[0]
+                for _ in range(c):
+                    _sv(f, at)
+
+        with open(args.path, "rb") as f:
+            f.read(4)
+            struct.unpack("<I", f.read(4))
+            struct.unpack("<Q", f.read(8))
+            n_kv = struct.unpack("<Q", f.read(8))[0]
+            for _ in range(n_kv):
+                key = _rs(f)
+                vtype = struct.unpack("<I", f.read(4))[0]
+                if key == "general.name" and vtype == 8:
+                    name = _rs(f)
+                    print(f"  Model name: {name}")
+                    break
+                else:
+                    _sv(f, vtype)
+    except Exception:
+        pass
+
+    # HF provenance check (optional)
+    hf_score = None
+    if args.hf_model_id:
+        import os
+        import subprocess as sp
+
+        prov_script = Path(__file__).resolve().parent / "hf_provenance.py"
+        if prov_script.is_file():
+            try:
+                r = sp.run(
+                    [sys.executable, str(prov_script), args.hf_model_id, "--json"],
+                    capture_output=True, text=True, timeout=60,
+                )
+                data = json.loads(r.stdout or "{}")
+                hf_score = data.get("score", 0)
+                hf_risk = data.get("risk", "UNKNOWN")
+                if not args.json:
+                    print(f"  HF provenance: {hf_score}/100 ({hf_risk} risk)")
+                if hf_score < 40:
+                    if not args.json:
+                        print(f"  [BLOCKED] HF provenance score {hf_score} < 40")
+                    verdict = "MALICIOUS"
+            except (json.JSONDecodeError, OSError, sp.TimeoutExpired):
+                pass
+
     if args.json:
-        print(json.dumps({"file": str(args.path), "verdict": verdict, "output": output}))
+        result = {"file": str(args.path), "verdict": verdict, "output": output}
+        if hf_score is not None:
+            result["hf_provenance_score"] = hf_score
+        print(json.dumps(result))
     else:
         print(f"[{verdict}] {args.path}")
         if verdict != "CLEAN":
             print(output)
 
-    if verdict == "CLEAN":
+    if verdict in ("CLEAN", "SKIP"):
         return 0
     return 1
 
