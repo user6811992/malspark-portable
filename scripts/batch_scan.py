@@ -4,24 +4,43 @@ Usage:
     python scripts/batch_scan.py ./models/
     python scripts/batch_scan.py ./models/ --json report.json
     python scripts/batch_scan.py ./models/ --quarantine ./quarantine/
+    python scripts/batch_scan.py ./models/ --quarantine ./quarantine/ --dry-run
 
 Scans every file, runs the appropriate intake gate, and prints a summary.
-Malicious files can be moved to a quarantine directory.
+Selected verdicts can be moved to a quarantine directory; every move is
+recorded in a manifest with the original path, SHA-256, verdict, and timestamps.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 MODEL_EXTENSIONS = {
     ".gguf", ".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras",
     ".joblib", ".onnx", ".safetensors", ".bin",
 }
+MODELSCAN_EXTENSIONS = {
+    ".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras",
+    ".joblib", ".onnx", ".safetensors", ".bin",
+}
+VERDICT_ICONS = {
+    "CLEAN": "OK",
+    "MALICIOUS": "BAD",
+    "SUSPICIOUS": "WARN",
+    "ISSUES": "WARN",
+    "ERROR": "ERR",
+    "SKIP": "SKIP",
+}
+DEFAULT_QUARANTINE_VERDICTS = ("MALICIOUS", "SUSPICIOUS", "ISSUES")
+KNOWN_VERDICTS = {"CLEAN", "MALICIOUS", "SUSPICIOUS", "ISSUES", "ERROR", "SKIP", "UNKNOWN"}
+MANIFEST_NAME = "quarantine-manifest.json"
 
 
 def find_tool(name: str, env_var: str) -> str | None:
@@ -69,7 +88,7 @@ def scan_one(path: Path) -> dict:
         else:
             result["verdict"] = "SKIP"
             result["detail"] = "gguf-radar not found"
-    elif suffix in {".pkl", ".pickle", ".pt", ".pth", ".h5", ".keras", ".joblib", ".onnx", ".safetensors", ".bin"}:
+    elif suffix in MODELSCAN_EXTENSIONS:
         scanner = find_tool("modelscan", "MODELSCAN_PATH")
         if scanner:
             try:
@@ -104,11 +123,167 @@ def scan_one(path: Path) -> dict:
     return result
 
 
+def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    """SHA-256 of a file, read in blocks so a large model is not held in memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(chunk_size), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _destination(
+    quarantine_dir: Path,
+    source: Path,
+    digest: str,
+    *,
+    create: bool,
+    avoid: set[Path] | None = None,
+) -> Path:
+    """A collision-safe destination named from the timestamp, hash, and file name."""
+    if create:
+        quarantine_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    candidate = quarantine_dir / f"{stamp}-{digest[:12]}-{source.name}"
+    counter = 1
+    while candidate.exists() or (avoid is not None and candidate in avoid):
+        candidate = quarantine_dir / f"{stamp}-{digest[:12]}-{counter}-{source.name}"
+        counter += 1
+    return candidate
+
+
+def _load_manifest(path: Path) -> dict:
+    if not path.is_file():
+        return {"version": 1, "entries": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"version": 1, "entries": []}
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        return {"version": 1, "entries": []}
+    return data
+
+
+def _write_manifest(path: Path, manifest: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def quarantine_results(
+    results: list[dict],
+    quarantine_dir: Path,
+    *,
+    verdicts: set[str] | None = None,
+    manifest_path: Path | None = None,
+    dry_run: bool = False,
+) -> dict:
+    """Move selected results to quarantine and append them to a manifest.
+
+    The move is collision-safe: the destination includes a timestamp and a
+    SHA-256 prefix, and a counter is added if that name already exists. The
+    manifest is updated after each successful move, so a later failure does
+    not lose the record of an earlier one. ``dry_run`` reports the planned
+    destinations without moving anything or creating a manifest.
+    """
+    selected = {value.upper() for value in (verdicts or DEFAULT_QUARANTINE_VERDICTS)}
+    manifest_path = manifest_path or (quarantine_dir / MANIFEST_NAME)
+    manifest = _load_manifest(manifest_path)
+    entries = manifest.setdefault("entries", [])
+    moved = 0
+    skipped = 0
+    planned: set[Path] = set()
+
+    for result in results:
+        verdict = str(result.get("verdict", "")).upper()
+        if verdict not in selected:
+            continue
+        source = Path(str(result.get("file", ""))).resolve()
+        if not source.is_file():
+            result["quarantine_error"] = "source file no longer exists"
+            skipped += 1
+            continue
+        try:
+            digest = str(result.get("sha256") or sha256_file(source))
+            size = source.stat().st_size
+        except OSError as exc:
+            result["quarantine_error"] = str(exc)
+            skipped += 1
+            continue
+
+        result["sha256"] = digest
+        result["size"] = size
+        destination = _destination(
+            quarantine_dir,
+            source,
+            digest,
+            create=not dry_run,
+            avoid=planned,
+        )
+        planned.add(destination)
+
+        if dry_run:
+            result["quarantine_dry_run"] = True
+            result["quarantine_target"] = str(destination)
+            moved += 1
+            continue
+
+        try:
+            shutil.move(str(source), str(destination))
+        except OSError as exc:
+            result["quarantine_error"] = str(exc)
+            skipped += 1
+            continue
+
+        entries.append(
+            {
+                "original_path": str(source),
+                "quarantined_path": str(destination),
+                "sha256": digest,
+                "size": size,
+                "verdict": verdict,
+                "detail": result.get("detail", ""),
+                "quarantined_at": _utc_now(),
+            }
+        )
+        result["quarantined_path"] = str(destination)
+        moved += 1
+        _write_manifest(manifest_path, manifest)
+
+    return {
+        "moved": moved,
+        "skipped": skipped,
+        "manifest": str(manifest_path) if moved and not dry_run else None,
+        "entries": entries,
+        "dry_run": dry_run,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Batch scan model files")
     parser.add_argument("directory", type=Path, help="Directory to scan")
     parser.add_argument("--json", type=Path, help="Write JSON report to file")
-    parser.add_argument("--quarantine", type=Path, help="Move malicious files here")
+    parser.add_argument("--quarantine", type=Path, help="Move selected files here")
+    parser.add_argument(
+        "--quarantine-verdicts",
+        default=",".join(DEFAULT_QUARANTINE_VERDICTS),
+        help="Comma-separated verdicts to quarantine (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        help="Quarantine manifest path (default: DIR/quarantine-manifest.json)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --quarantine, show planned moves without moving anything",
+    )
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
     args = parser.parse_args()
 
@@ -116,10 +291,22 @@ def main() -> int:
         print(f"Not a directory: {args.directory}", file=sys.stderr)
         return 2
 
+    selected_verdicts = {
+        value.strip().upper()
+        for value in args.quarantine_verdicts.split(",")
+        if value.strip()
+    }
+    unknown = selected_verdicts - KNOWN_VERDICTS
+    if unknown:
+        parser.error(f"unknown quarantine verdict(s): {', '.join(sorted(unknown))}")
+
     exts = set(args.extensions) if args.extensions else MODEL_EXTENSIONS
+    quarantine_root = args.quarantine.resolve() if args.quarantine else None
     files = sorted(
         p for p in args.directory.rglob("*")
-        if p.is_file() and p.suffix.lower() in exts
+        if p.is_file()
+        and p.suffix.lower() in exts
+        and (quarantine_root is None or quarantine_root not in p.resolve().parents)
     )
 
     if not files:
@@ -131,7 +318,7 @@ def main() -> int:
     for f in files:
         r = scan_one(f)
         results.append(r)
-        icon = {"CLEAN": "OK", "MALICIOUS": "BAD", "SUSPICIOUS": "WARN", "ISSUES": "WARN", "ERROR": "ERR", "SKIP": "SKIP"}.get(r["verdict"], "?")
+        icon = VERDICT_ICONS.get(r["verdict"], "?")
         print(f"  [{icon}] {r['verdict']:12s} {f.name}")
 
     # Summary
@@ -141,18 +328,27 @@ def main() -> int:
     print(f"\nSummary: {dict(counts)}")
 
     # Quarantine
+    quarantine_info = None
     if args.quarantine:
-        quarantined = 0
-        for r in results:
-            if r["verdict"] in ("MALICIOUS", "SUSPICIOUS", "ISSUES"):
-                src = Path(r["file"])
-                dst = args.quarantine / src.name
-                args.quarantine.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(src), str(dst))
-                quarantined += 1
-                print(f"  Quarantined: {src.name} -> {dst}")
-        if quarantined:
-            print(f"\nQuarantined {quarantined} file(s) to {args.quarantine}")
+        quarantine_info = quarantine_results(
+            results,
+            args.quarantine,
+            verdicts=selected_verdicts,
+            manifest_path=args.manifest,
+            dry_run=args.dry_run,
+        )
+        if quarantine_info["moved"]:
+            verb = "Would quarantine" if args.dry_run else "Quarantined"
+            print(f"\n{verb} {quarantine_info['moved']} file(s)")
+            if quarantine_info["manifest"]:
+                print(f"Manifest: {quarantine_info['manifest']}")
+            for r in results:
+                if r.get("quarantined_path"):
+                    print(f"  {Path(r['file']).name} -> {r['quarantined_path']}")
+                elif r.get("quarantine_target"):
+                    print(f"  {Path(r['file']).name} -> {r['quarantine_target']} (dry run)")
+        if quarantine_info["skipped"]:
+            print(f"Quarantine skipped {quarantine_info['skipped']} file(s); see results")
 
     # JSON report
     if args.json:
