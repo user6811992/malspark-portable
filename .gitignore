@@ -96,3 +96,11 @@ calibration-set/
 /answer-key-terms.txt
 # Its allow-list: digests of the private terms, kept beside them.
 /answer-key-allow.json
+
+# Live scan outputs
+scan_output.json
+scan_report.md
+evidence-bundle.json
+evidence-bundle.html
+*.gguf
+*.pkl
