@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -107,7 +108,10 @@ tab1, tab2, tab3 = st.tabs(["Single File Scan", "Batch Scan", "Model Diff"])
 
 with tab1:
     st.header("Scan a single model file")
-    uploaded = st.file_uploader("Upload a model file", type=["gguf", "pkl", "pt", "pth", "h5", "onnx", "safetensors", "bin"])
+    uploaded = st.file_uploader(
+        "Upload a model file",
+        type=["gguf", "pkl", "pt", "pth", "h5", "onnx", "safetensors", "bin"],
+    )
     file_path = st.text_input("Or enter a local file path")
 
     target = None
@@ -119,6 +123,13 @@ with tab1:
     elif file_path:
         target = Path(file_path)
 
+    scan_target = str(target) if target and target.is_file() else ""
+    if st.session_state.get("scan_target") != scan_target:
+        st.session_state["scan_target"] = scan_target
+        st.session_state.pop("scan_verdict", None)
+        st.session_state.pop("scan_detail", None)
+        st.session_state.pop("full_output", None)
+
     if target and target.is_file():
         st.write(f"**File:** {target.name} ({target.stat().st_size / (1024**2):.1f} MB)")
 
@@ -128,8 +139,21 @@ with tab1:
                     verdict, detail = run_gguf_gate(target)
                 else:
                     verdict, detail = run_modelscan(target)
+            st.session_state["scan_verdict"] = verdict
+            st.session_state["scan_detail"] = detail
+            st.session_state.pop("full_output", None)
 
-            color = {"CLEAN": "green", "MALICIOUS": "red", "SUSPICIOUS": "orange", "ISSUES": "orange", "ERROR": "gray", "SKIP": "gray"}.get(verdict, "gray")
+        verdict = st.session_state.get("scan_verdict")
+        detail = st.session_state.get("scan_detail")
+        if verdict:
+            color = {
+                "CLEAN": "green",
+                "MALICIOUS": "red",
+                "SUSPICIOUS": "orange",
+                "ISSUES": "orange",
+                "ERROR": "gray",
+                "SKIP": "gray",
+            }.get(verdict, "gray")
             st.markdown(f"### Intake check: :{color}[{verdict}]")
             with st.expander("Details"):
                 st.code(detail[:3000])
@@ -143,17 +167,22 @@ with tab1:
 
             if st.button("Run full Malspark analysis", key="full_analysis"):
                 with st.spinner("Running Malspark analysis (this may take a while)..."):
-                    output = run_malspark_scan(target, mock=True)
-                st.code(output[-3000:])
+                    st.session_state["full_output"] = run_malspark_scan(target, mock=True)
+
+            if st.session_state.get("full_output"):
+                st.code(st.session_state["full_output"][-3000:])
 
 with tab2:
     st.header("Batch scan a directory")
     dir_path = st.text_input("Directory path", value="D:\\AiModels")
+    quarantine = st.checkbox("Move flagged files to quarantine", value=False)
     if st.button("Scan directory", key="batch"):
         with st.spinner("Scanning..."):
             import subprocess as sp
 
             cmd = [sys.executable, "scripts/batch_scan.py", dir_path, "--json", "batch_report.json"]
+            if not quarantine:
+                cmd.append("--no-quarantine")
             r = sp.run(cmd, capture_output=True, text=True, timeout=600)
             output = (r.stdout or "") + (r.stderr or "")
         st.code(output[-5000:])
@@ -175,7 +204,14 @@ with tab3:
                 import subprocess as sp
 
                 r = sp.run(
-                    [sys.executable, "scripts/model_diff.py", path_a, path_b, "--json", "diff_report.json"],
+                    [
+                        sys.executable,
+                        "scripts/model_diff.py",
+                        path_a,
+                        path_b,
+                        "--json",
+                        "diff_report.json",
+                    ],
                     capture_output=True, text=True, timeout=300,
                 )
                 output = (r.stdout or "") + (r.stderr or "")
