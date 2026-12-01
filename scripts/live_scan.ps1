@@ -2,7 +2,7 @@
 # Usage:
 #   .\scripts\live_scan.ps1
 #   .\scripts\live_scan.ps1 -Model "D:\AiModels\Uncensored\Qwen3-1.7B-Q8_0.gguf"
-#   .\scripts\live_scan.ps1 -Model "D:\AiModels\Uncensored\LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf" -Port 8080
+# Note: If scripts are disabled, run: powershell -ExecutionPolicy Bypass -File .\scripts\live_scan.ps1
 
 param(
     [string]$Model = "D:\AiModels\Uncensored\LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf",
@@ -14,6 +14,7 @@ param(
 
 $llamaServer = "C:\Users\poonjab\AppData\Local\AegisAi Harness\data\backends\llama.cpp\llama-server.exe"
 $malspark = "C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-portable\dist\malspark-portable.exe"
+$ggufRadar = "C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-sandbox\repo\.venv\Scripts\gguf-radar.exe"
 
 if (-not (Test-Path $llamaServer)) {
     Write-Error "llama-server not found at: $llamaServer"
@@ -24,12 +25,34 @@ if (-not (Test-Path $Model)) {
     exit 1
 }
 
+# Derive model name from filename
+$modelName = [System.IO.Path]::GetFileNameWithoutExtension($Model)
+
+# Set environment variables for local LLM
+$env:LLM__PROVIDER = "openai"
+$env:LLM__BASE_URL = "http://localhost:$Port/v1"
+$env:LLM__API_KEY = "dummy"
+$env:LLM__MODEL = $modelName
+$env:SANDBOX__PROVIDER = "mock"
+$env:STATIC__PROVIDER = "ghidra"
+if (Test-Path $ggufRadar) {
+    $env:GGUF_RADAR_PATH = $ggufRadar
+}
+
+Write-Host "Environment configured for local LLM:"
+Write-Host "  LLM__PROVIDER = openai"
+Write-Host "  LLM__BASE_URL = http://localhost:$Port/v1"
+Write-Host "  LLM__MODEL = $modelName"
+Write-Host "  SANDBOX__PROVIDER = mock"
+Write-Host "  STATIC__PROVIDER = ghidra"
+
 # Check if server already running
+$serverProc = $null
 try {
     $health = Invoke-WebRequest -Uri "http://localhost:$Port/health" -TimeoutSec 2 -ErrorAction Stop
-    Write-Host "llama-server already running on port $Port"
+    Write-Host "`nllama-server already running on port $Port"
 } catch {
-    Write-Host "Starting llama-server on port $Port..."
+    Write-Host "`nStarting llama-server on port $Port..."
     $serverArgs = @("-m", $Model, "-ngl", $Ngl, "-c", $Ctx, "--port", $Port)
     $serverProc = Start-Process -FilePath $llamaServer -ArgumentList $serverArgs -PassThru -WindowStyle Hidden
     Write-Host "Server PID: $($serverProc.Id)"

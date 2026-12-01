@@ -8,6 +8,16 @@ if "%MODEL%"=="" set MODEL=D:\AiModels\Uncensored\LFM3-1.7B-Uncensored-AD-Q4_K_M
 
 set LLAMA_SERVER=C:\Users\poonjab\AppData\Local\AegisAi Harness\data\backends\llama.cpp\llama-server.exe
 set MALSPARK=C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-portable\dist\malspark-portable.exe
+set GGUF_RADAR=C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-sandbox\repo\.venv\Scripts\gguf-radar.exe
+
+REM Set environment for local LLM
+set LLM__PROVIDER=openai
+set LLM__BASE_URL=http://localhost:8080/v1
+set LLM__API_KEY=dummy
+for %%F in ("%MODEL%") do set LLM__MODEL=%%~nF
+set SANDBOX__PROVIDER=mock
+set STATIC__PROVIDER=ghidra
+set GGUF_RADAR_PATH=%GGUF_RADAR%
 
 echo Checking llama-server...
 if not exist "%LLAMA_SERVER%" (

@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ from pathlib import Path
 LLAMA_SERVER = Path(r"C:\Users\poonjab\AppData\Local\AegisAi Harness\data\backends\llama.cpp\llama-server.exe")
 MALSPARK = Path(r"C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-portable\dist\malspark-portable.exe")
 DEFAULT_MODEL = Path(r"D:\AiModels\Uncensored\LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf")
+VENV_PYTHON = Path(r"C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-sandbox\repo\.venv\Scripts\python.exe")
+GGUF_RADAR = Path(r"C:\Users\poonjab\AppData\Local\Temp\opencode\malspark-sandbox\repo\.venv\Scripts\gguf-radar.exe")
 
 
 def wait_for_server(port: int, timeout: int = 60) -> bool:
@@ -38,6 +41,7 @@ def main() -> int:
     parser.add_argument("--ngl", type=int, default=99, help="GPU layers")
     parser.add_argument("--output", default="scan_output.json", help="Output JSON file")
     parser.add_argument("--report", default="scan_report.md", help="Output report file")
+    parser.add_argument("--model-name", help="Model name for LLM (default: derived from filename)")
     args = parser.parse_args()
 
     if not LLAMA_SERVER.is_file():
@@ -47,13 +51,35 @@ def main() -> int:
         print(f"ERROR: Model not found: {args.model}", file=sys.stderr)
         return 1
 
+    # Derive model name from filename if not specified
+    model_name = args.model_name or args.model.stem
+
+    # Set environment variables for local LLM
+    os.environ["LLM__PROVIDER"] = "openai"
+    os.environ["LLM__BASE_URL"] = f"http://localhost:{args.port}/v1"
+    os.environ["LLM__API_KEY"] = "dummy"
+    os.environ["LLM__MODEL"] = model_name
+    os.environ["SANDBOX__PROVIDER"] = "mock"
+    os.environ["STATIC__PROVIDER"] = "ghidra"
+    if GGUF_RADAR.is_file():
+        os.environ["GGUF_RADAR_PATH"] = str(GGUF_RADAR)
+
+    print(f"Environment configured for local LLM:")
+    print(f"  LLM__PROVIDER = openai")
+    print(f"  LLM__BASE_URL = http://localhost:{args.port}/v1")
+    print(f"  LLM__MODEL = {model_name}")
+    print(f"  SANDBOX__PROVIDER = mock")
+    print(f"  STATIC__PROVIDER = ghidra")
+    if GGUF_RADAR.is_file():
+        print(f"  GGUF_RADAR_PATH = {GGUF_RADAR}")
+
     # Check if server already running
     server_proc = None
     try:
         urllib.request.urlopen(f"http://localhost:{args.port}/health", timeout=2)
-        print(f"llama-server already running on port {args.port}")
+        print(f"\nllama-server already running on port {args.port}")
     except Exception:
-        print(f"Starting llama-server on port {args.port}...")
+        print(f"\nStarting llama-server on port {args.port}...")
         server_proc = subprocess.Popen(
             [str(LLAMA_SERVER), "-m", str(args.model), "-ngl", str(args.ngl), "-c", str(args.ctx), "--port", str(args.port)],
             stdout=subprocess.DEVNULL,
@@ -67,11 +93,17 @@ def main() -> int:
             return 1
         print("llama-server ready!")
 
+    # Use venv python if available, otherwise system python
+    python = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable
+    malspark = str(MALSPARK) if MALSPARK.is_file() else "malspark"
+
     # Run the scan
     print(f"\nRunning malspark scan on: {args.model}")
+    env = os.environ.copy()
     result = subprocess.run(
-        [str(MALSPARK), "scan", str(args.model), "--output", args.output, "--report", args.report],
+        [malspark, "scan", str(args.model), "--output", args.output, "--report", args.report],
         timeout=600,
+        env=env,
     )
 
     print(f"\nScan completed with exit code: {result.returncode}")
