@@ -24,7 +24,6 @@ its copies cannot go in the hidden shared one (BUG 10, live on 2026-09-07).
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import functools
 import os
 import re
@@ -33,6 +32,11 @@ import stat
 import time
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+
+try:  # POSIX; the worker's directory-scoped copies are POSIX-only (see _DIR_FLAGS).
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no fcntl
+    fcntl = None  # type: ignore[assignment]
 
 from malspark.core.previous_name import PREVIOUS_NAME
 from malspark.providers.base import DEFAULT_WORK_DIR
@@ -90,7 +94,11 @@ PREVIOUS_MIRROR_MARKER_TEXT = (
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 # A directory opened for acting on its entries: never through a link.
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+# O_DIRECTORY and O_NOFOLLOW, and every dir_fd argument below, are POSIX-only;
+# Windows has neither, so this module imports there but its copy helpers do not
+# run. Windows deployments use the corpus directly rather than these mirrors.
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
 
 
 class NotAMirrorDirectory(ValueError):
@@ -134,7 +142,7 @@ def _marker_is_the_workers(dir_fd: int) -> bool | None:
         (PREVIOUS_MIRROR_MARKER, PREVIOUS_MIRROR_MARKER_TEXT),
     ):
         try:
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            fd = os.open(name, os.O_RDONLY | _NOFOLLOW, dir_fd=dir_fd)
         except FileNotFoundError:
             continue
         except OSError:
@@ -153,7 +161,7 @@ def _write_marker(dir_fd: int) -> None:
     try:
         fd = os.open(
             MIRROR_MARKER,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW,
             0o600,
             dir_fd=dir_fd,
         )
@@ -185,7 +193,7 @@ def _open_mirror(subdir: str) -> tuple[Path, int]:
     name = _child_name(subdir)
     base = Path(settings.samples_dir).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    base_fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    base_fd = os.open(base, _DIR_FLAGS)
     try:
         created = False
         try:
@@ -318,7 +326,7 @@ def private_copy(src: Path, dest: Path) -> None:
             pass
         fd = os.open(
             dest.name,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW,
             0o600,
             dir_fd=dir_fd,
         )
@@ -395,7 +403,7 @@ def hold_copy(dest: Path, job_id: str, make: Callable[[Path], None]) -> None:
     try:
         with _locked(dir_fd):
             others = _holders(dir_fd, dest.name) - {str(job_id)}
-            fd = os.open(hold, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+            fd = os.open(hold, os.O_WRONLY | os.O_CREAT | _NOFOLLOW, 0o600, dir_fd=dir_fd)
             os.close(fd)
             if others and _is_regular(dir_fd, dest.name):
                 os.utime(dest.name, dir_fd=dir_fd, follow_symlinks=False)
@@ -422,7 +430,14 @@ def hold_copy(dest: Path, job_id: str, make: Callable[[Path], None]) -> None:
 
 @contextlib.contextmanager
 def _locked(dir_fd: int) -> Iterator[None]:
-    """An exclusive lock on the open directory, for the length of the block."""
+    """An exclusive lock on the open directory, for the length of the block.
+
+    POSIX-only, like the ``dir_fd`` calls that take it: Windows has no
+    ``flock`` and cannot open a directory, so no caller reaches this there.
+    """
+    if fcntl is None:  # pragma: no cover - Windows
+        yield
+        return
     fcntl.flock(dir_fd, fcntl.LOCK_EX)
     try:
         yield

@@ -19,7 +19,6 @@ import importlib.util
 import json
 import os
 import re
-import resource
 import shutil
 import stat
 import subprocess
@@ -29,9 +28,19 @@ from typing import Any
 
 import pytest
 
+try:  # POSIX; one test reads its children's CPU time through resource.
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
+
 from malspark.core.config import Settings
 from malspark.core.declared_reading import builtin_tools
 from malspark.core.tool_declarations import ToolFacts
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake programs these sidecar tests run are POSIX shell scripts",
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ROOT / "services"
@@ -653,6 +662,7 @@ def _children_cpu_seconds() -> float:
 
 
 @needs_node
+@pytest.mark.skipif(resource is None, reason="reading children's CPU time is POSIX-only")
 def test_empty_blocks_are_rows_without_a_call(tmp_path: Path) -> None:
     """50,000 empty blocks: each a row, webcrack never asked (nor loaded), in moments."""
     hta = tmp_path / "a.hta"

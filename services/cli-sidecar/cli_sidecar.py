@@ -49,11 +49,15 @@ import hmac
 import json
 import logging
 import os
-import resource
 import shutil
 import signal
 import sys
 import tempfile
+
+try:  # POSIX; the sidecars that set rlimits run in Linux containers.
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -268,12 +272,19 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
 
 
 # The resource limits a run may be held to, by the ``prlimit`` option that sets
-# each (soft and hard alike).
+# each (soft and hard alike). Empty where the host has no resource module, so
+# a server that sets no limits still serves and one that names a limit is told
+# the limit is unknown rather than failing at import.
+_RESOURCE_LIMITS = (
+    ("RLIMIT_FSIZE", "--fsize"),
+    ("RLIMIT_NOFILE", "--nofile"),
+    ("RLIMIT_AS", "--as"),
+    ("RLIMIT_CPU", "--cpu"),
+)
 PRLIMIT_OPTIONS: dict[int, str] = {
-    resource.RLIMIT_FSIZE: "--fsize",
-    resource.RLIMIT_NOFILE: "--nofile",
-    resource.RLIMIT_AS: "--as",
-    resource.RLIMIT_CPU: "--cpu",
+    getattr(resource, name): option
+    for name, option in _RESOURCE_LIMITS
+    if resource is not None and hasattr(resource, name)
 }
 PRLIMIT_INSTALL = "install util-linux, whose prlimit sets a run's resource limits"
 

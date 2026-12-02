@@ -10,9 +10,13 @@ tried as the next format, and a real ``.tar.xz`` still lists.
 from __future__ import annotations
 
 import io
-import resource
 import tarfile
 from pathlib import Path
+
+try:  # POSIX; the cap this test's harness sets is POSIX-only.
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
 
 import pytest
 
@@ -33,6 +37,8 @@ def capped_memory():
     ``/proc/self/statm``. A host without that file cannot set the cap, and the
     test is skipped there rather than run on an uncapped ask.
     """
+    if resource is None:
+        pytest.skip("no resource module: address-space caps are POSIX-only")
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
     try:
         with open("/proc/self/statm") as statm:

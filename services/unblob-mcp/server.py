@@ -47,11 +47,15 @@ import hashlib
 import json
 import os
 import re
-import resource
 import shutil
 import stat
 import sys
 import tempfile
+
+try:  # POSIX; unblob's server runs in a Linux container, but imports on Windows too.
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
 import threading
 import time
 import uuid
@@ -248,7 +252,12 @@ def written_bound(sample: str) -> int:
 
 
 def file_size_limit(bound: int) -> dict[int, int]:
-    """The run's limits: no one file it writes may pass ``bound`` bytes."""
+    """The run's limits: no one file it writes may pass ``bound`` bytes.
+
+    No limits where the host has no resource module; unblob itself is Linux-only.
+    """
+    if resource is None:  # pragma: no cover - Windows
+        return {}
     return {resource.RLIMIT_FSIZE: bound}
 
 
