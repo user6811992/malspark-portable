@@ -99,6 +99,11 @@ backup_models, hash_models, find_large_files, find_duplicates, diff_dirs, diff, 
 - **erkamyaman/safe-anything** — Rust vulnerability scanner. Study rule patterns.
 - **google-gemini/gemini-cli-security** — LLM-based security analysis.
 
+### Tooling intel (2026-12-02)
+- **gguf-radar v0.1.7** (released 2026-12-01) — chat-template check now follows message content, constant strings and shell quoting (#37); content tests report as notes with Jinja scoping (#40); limits named as classes (#41). Upgraded the gate from 0.1.4 and re-scanned `D:\AiModels\Uncensored`: 23 CLEAN / 1 SUSPICIOUS, unchanged. The `audio_out` finding remains HIGH, so the hash-locked allowlist still applies. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **modelscan 0.8.8 / mithridatium 1.0.1** — no new releases since the last check.
+- **Root0ne/Malspark upstream** — recent commits are docs/dependency bumps only; no portability-relevant code to port.
+
 ### Upstream sync status
 - No common ancestor between our fork and upstream/main (fork created by code import).
 - 2424 upstream commits exist, but only 4 new files (all sample data). Core code is identical (2970 common files).

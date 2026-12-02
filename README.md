@@ -222,3 +222,8 @@ forms. Setup, configuration and operations are covered in the
 MIT — see [LICENSE](LICENSE). The third-party rule sets Malspark can use carry
 their own licences and are not redistributed here; `make external` fetches
 them, licence files included.
+
+The intake-gate tools (gguf-radar, modelscan, mithridatium) are installed
+separately and invoked by the wrappers in `scripts/`; they are not bundled.
+Their upstreams, licences and tested versions are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
