@@ -55,6 +55,7 @@ Portable, Windows-friendly Malspark fork. Status as of 2026-11-30.
 - **hf_download_safe.py** — provenance-gated model downloader (checks score before downloading). Tested: dry-run on meta-llama.
 - **gguf_sanitize.py** — trojan repair tooling wrapping gguf-radar sanitize. Strips poisoned chat templates, cleans metadata. Verified: LFM3-Omni SUSPICIOUS → CLEAN after strip.
 - **mithridatium_intake_gate.py** — optional backdoor detection (research-grade, skips if not installed).
+- **model_baseline.py** — known-good baseline (per-path SHA-256 + verdict) and hash-locked false-positive allowlist. `batch_scan.py --baseline [--skip-unchanged]` caches unchanged clean files, flags `CHANGED` when a clean file's hash moves, and downgrades allowlisted findings to `KNOWN-FP`.
 
 ### Preview & sandbox
 - **sandboxed_preview.py** — run a model in a restricted subprocess and observe behavior. Runs llama-cli in temp-only env, captures stdout/stderr/timing.

@@ -6,6 +6,7 @@ Usage:
     python scripts/batch_scan.py ./models/ --quarantine ./quarantine/
     python scripts/batch_scan.py ./models/ --quarantine ./quarantine/ --dry-run
     python scripts/batch_scan.py ./models/ --html report.html
+    python scripts/batch_scan.py ./models/ --baseline --skip-unchanged
 
 Scans every file, runs the appropriate intake gate, and prints a summary.
 Selected verdicts can be moved to a quarantine directory; every move is
@@ -41,9 +42,14 @@ VERDICT_ICONS = {
     "ISSUES": "WARN",
     "ERROR": "ERR",
     "SKIP": "SKIP",
+    "KNOWN-FP": "FP",
+    "CHANGED": "CHG",
 }
 DEFAULT_QUARANTINE_VERDICTS = ("MALICIOUS", "SUSPICIOUS", "ISSUES")
-KNOWN_VERDICTS = {"CLEAN", "MALICIOUS", "SUSPICIOUS", "ISSUES", "ERROR", "SKIP", "UNKNOWN"}
+KNOWN_VERDICTS = {
+    "CLEAN", "MALICIOUS", "SUSPICIOUS", "ISSUES", "ERROR", "SKIP", "UNKNOWN",
+    "KNOWN-FP", "CHANGED",
+}
 MANIFEST_NAME = "quarantine-manifest.json"
 
 
@@ -85,7 +91,7 @@ def scan_one(path: Path) -> dict:
                 else:
                     result["verdict"] = "ERROR"
                     result["detail"] = "no verdict parsed"
-                result["detail"] = output.strip()[-200:]
+                result["detail"] = output.strip()[-500:]
             except (OSError, subprocess.TimeoutExpired) as exc:
                 result["verdict"] = "ERROR"
                 result["detail"] = str(exc)
@@ -117,7 +123,7 @@ def scan_one(path: Path) -> dict:
                 except json.JSONDecodeError:
                     result["verdict"] = "ERROR"
                     result["detail"] = "unparseable output"
-                result["detail"] = output.strip()[-200:]
+                result["detail"] = output.strip()[-500:]
             except (OSError, subprocess.TimeoutExpired) as exc:
                 result["verdict"] = "ERROR"
                 result["detail"] = str(exc)
@@ -419,7 +425,33 @@ def main() -> int:
         help="Show planned moves without moving anything",
     )
     parser.add_argument("--extensions", nargs="*", help="File extensions to scan")
+    parser.add_argument(
+        "--baseline",
+        nargs="?",
+        const=Path(".malspark-baseline.json"),
+        default=None,
+        type=Path,
+        help="Track hashes/verdicts in a JSON baseline (default: .malspark-baseline.json)",
+    )
+    parser.add_argument(
+        "--skip-unchanged",
+        action="store_true",
+        help="Do not rescan files unchanged since their last clean scan (needs --baseline)",
+    )
     args = parser.parse_args()
+
+    if args.skip_unchanged and args.baseline is None:
+        parser.error("--skip-unchanged requires --baseline")
+
+    baseline = None
+    if args.baseline is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from model_baseline import apply as baseline_apply
+        from model_baseline import cached_clean
+        from model_baseline import load as load_baseline
+        from model_baseline import save as save_baseline
+
+        baseline = load_baseline(args.baseline)
 
     if not args.directory.is_dir():
         print(f"Not a directory: {args.directory}", file=sys.stderr)
@@ -450,10 +482,33 @@ def main() -> int:
     print(f"Scanning {len(files)} file(s)...\n")
     results = []
     for f in files:
-        r = scan_one(f)
+        digest = sha256_file(f) if baseline is not None else ""
+        if baseline is not None and args.skip_unchanged and cached_clean(baseline, f, digest):
+            r = {
+                "file": str(f),
+                "verdict": "CLEAN",
+                "detail": "cached: unchanged since last clean scan",
+                "sha256": digest,
+                "cached": True,
+            }
+        else:
+            r = scan_one(f)
+            if baseline is not None:
+                r["sha256"] = digest
+                verdict, notes = baseline_apply(
+                    baseline, f, digest, r["verdict"], r["detail"], update=True
+                )
+                r["verdict"] = verdict
+                if notes:
+                    r["baseline_notes"] = notes
+                    r["detail"] = (r["detail"] + " | " + " | ".join(notes)).strip()
         results.append(r)
         icon = VERDICT_ICONS.get(r["verdict"], "?")
         print(f"  [{icon}] {r['verdict']:12s} {f.name}")
+
+    if baseline is not None:
+        save_baseline(args.baseline, baseline)
+        print(f"\nBaseline updated: {args.baseline}")
 
     # Summary
     from collections import Counter
