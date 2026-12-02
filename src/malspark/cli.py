@@ -193,6 +193,7 @@ def _gguf_precheck(sample_path: str) -> bool:
     return True
 
 
+@app.command()
 def analyze(
     file_hash: str | None = typer.Argument(
         None,
