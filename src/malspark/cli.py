@@ -578,6 +578,12 @@ def batch_scan_cmd(
     json_output: str | None = typer.Option(None, "--json", "-j", help="Write JSON report to file."),
     html_output: str | None = typer.Option(None, "--html", help="Write HTML report to file."),
     skip_gguf_check: bool = typer.Option(False, "--skip-gguf-check", help="Skip gguf-radar check."),
+    baseline: str | None = typer.Option(
+        None, "--baseline", help="Track hashes/verdicts in a JSON baseline at this path."
+    ),
+    skip_unchanged: bool = typer.Option(
+        False, "--skip-unchanged", help="Do not rescan files unchanged since a clean scan."
+    ),
 ) -> None:
     """Batch scan a directory of model files with intake gates."""
     script = _find_script("batch_scan.py", "BATCH_SCAN_SCRIPT")
@@ -596,6 +602,10 @@ def batch_scan_cmd(
         args += ["--json", json_output]
     if html_output:
         args += ["--html", html_output]
+    if baseline:
+        args += ["--baseline", baseline]
+    if skip_unchanged:
+        args.append("--skip-unchanged")
 
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
