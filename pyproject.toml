@@ -184,6 +184,20 @@ module = [
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+# `artifacts/` holds reports and the one-click build's extracted tree, which
+# repeats `scripts/*_test.py`; collecting both is an import mismatch, not a test.
+norecursedirs = [
+    "*.egg",
+    ".*",
+    "_darcs",
+    "build",
+    "CVS",
+    "dist",
+    "node_modules",
+    "venv",
+    "{arch}",
+    "artifacts",
+]
 markers = [
     # The offline re-analysis at its real iteration count takes about half a
     # minute. It runs in `make check`; the marker exists so a tight edit loop can

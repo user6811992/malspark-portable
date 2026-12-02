@@ -43,6 +43,11 @@ from malspark.core.tool_declarations import ToolFacts
 from malspark.pipeline.artefacts import ArtefactStore
 from malspark.tools import staging
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake programs these sidecar tests run are POSIX shell scripts",
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ROOT / "services"
 SERVERS = {"unblob": "unblob-mcp", "jadx": "jadx-mcp"}
@@ -1190,7 +1195,7 @@ def test_jadx_keeps_its_temporary_files_and_home_in_the_calls_scratch() -> None:
 
 
 def test_a_run_is_held_to_the_limits_its_server_sets(bin_dir: Path, tmp_path: Path) -> None:
-    import resource
+    resource = pytest.importorskip("resource", reason="resource limits are POSIX-only")
 
     script = bin_dir / "limits"
     script.write_text("#!/bin/sh\nulimit -f\n")
@@ -1204,7 +1209,7 @@ def test_a_run_is_held_to_the_limits_its_server_sets(bin_dir: Path, tmp_path: Pa
 
 
 def test_limits_are_set_by_prlimit_before_the_command_and_no_limit_leaves_it_as_it_is() -> None:
-    import resource
+    resource = pytest.importorskip("resource", reason="resource limits are POSIX-only")
 
     command = ("unblob",)
     assert sidecar.limited(command, {resource.RLIMIT_FSIZE: 4096}) == (
@@ -1223,7 +1228,7 @@ def test_limits_are_set_by_prlimit_before_the_command_and_no_limit_leaves_it_as_
 def test_a_limited_run_without_prlimit_is_a_missing_dependency(
     bin_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import resource
+    resource = pytest.importorskip("resource", reason="resource limits are POSIX-only")
 
     script = bin_dir / "tool"
     script.write_text("#!/bin/sh\necho ran\n")

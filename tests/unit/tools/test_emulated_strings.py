@@ -12,7 +12,6 @@ from __future__ import annotations
 import errno
 import json
 import os
-import resource
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,7 +19,17 @@ from typing import Any
 
 import pytest
 
+try:  # POSIX; the test that reads the child's rlimit is POSIX-only.
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None  # type: ignore[assignment]
+
 from malspark.tools import emulated_strings as tool
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake FLOSS build these tests run is a POSIX shell script",
+)
 
 IMAGEBASE = 0x180000000
 # A fake build that answers --version as the pinned release does.
@@ -658,6 +667,7 @@ class TestTheChild:
         monkeypatch.setenv("MALSPARK_STAGING_DIR", str(tmp_path / "staging"))
         monkeypatch.delenv("MALSPARK_STAGING_JOB", raising=False)
 
+    @pytest.mark.skipif(resource is None, reason="resource limits are POSIX-only")
     def test_the_child_gets_the_limit_and_a_home_inside_staging_and_nothing_else(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -29,6 +29,11 @@ from malspark.core.config import Settings
 from malspark.core.declared_reading import builtin_tools
 from malspark.core.tool_declarations import ToolFacts
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the fake programs these sidecar tests run are POSIX shell scripts",
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ROOT / "services"
 SERVERS = {"die": "die-mcp", "ilspy": "ilspy-mcp", "goresym": "goresym-mcp"}

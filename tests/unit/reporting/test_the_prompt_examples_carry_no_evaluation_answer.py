@@ -336,6 +336,35 @@ from malspark.tools import api_hashes, artefact_index, binary, knowledge, string
 from malspark.tools import rules as _capa_rules
 from malspark.tools.errors import CAPTURES_REMEDIATION, NO_CAPTURE_REMEDIATION
 
+
+def _synthetic_pe_survives_a_write() -> bool:
+    """Whether this host keeps a synthetic PE once it is written and closed.
+
+    A host's malware protection may quarantine one on write, whatever the file
+    is named; the examples below are built from one, so the module can only run
+    where the bytes survive.
+    """
+    import tempfile
+
+    from tests.unit.tools.synthetic_pe import SyntheticPE
+
+    blob = SyntheticPE().build()
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            probe = Path(folder) / "probe.bin"
+            probe.write_bytes(blob)
+            return probe.read_bytes() == blob
+    except OSError:
+        return False
+
+
+if not _synthetic_pe_survives_a_write():
+    pytest.skip(
+        "this host's malware protection quarantines the synthetic PE these examples use",
+        allow_module_level=True,
+    )
+
+
 # Every no: sentence a root reading writes, and the names of the roots.
 _ROOT_SENTENCES = [
     getattr(_roots, name)
