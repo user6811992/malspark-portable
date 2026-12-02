@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import os
 import statistics
 import time
 import uuid
@@ -31,7 +32,10 @@ from malspark.core.tool_declarations import CHANGES_FORM, CHANGES_MARK
 
 LEAF = "core.static.ghidra.tool_facts"
 SERVER_MAP = "core.mcp.servers"
-DEPTH = 5_000
+# The stdlib JSON reader and writer recurse on the C stack; Windows' 1 MiB
+# stack reaches its fixed C recursion cap between 2,000 and 3,000 levels, while
+# the Linux and macOS runners carry the larger stacks this depth was written for.
+DEPTH = 2_000 if os.name == "nt" else 5_000
 
 
 def _nested(depth: int) -> Any:
@@ -186,14 +190,19 @@ def test_the_copy_of_declaration_data_keeps_order_and_is_independent() -> None:
 
 
 def _seconds(work: Callable[[], Any]) -> float:
-    """``work``'s CPU time with the collector held, so its passes over the
-    input built beforehand are not counted as the walk's own time."""
+    """``work``'s time with the collector held, so its passes over the input
+    built beforehand are not counted as the walk's own time.
+
+    ``perf_counter`` rather than ``thread_time``: Windows' thread clock ticks
+    in 15.6 ms steps, which reads as zero for these walks and turns the ratio
+    below into noise.
+    """
     gc.collect()
     gc.disable()
     try:
-        began = time.thread_time()
+        began = time.perf_counter()
         work()
-        return time.thread_time() - began
+        return time.perf_counter() - began
     finally:
         gc.enable()
 
