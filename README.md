@@ -8,6 +8,7 @@
 - **Non-GGUF model scanning** — `modelscan_intake_gate.py` wraps ProtectAI modelscan for pickle/PyTorch/etc.
 - **HuggingFace provenance** — `hf_provenance.py` scores model trust (downloads, license, author, age).
 - **Batch scanning** — `malspark batch-scan <dir>` with auto-quarantine, `--dry-run`, `--html`, `--json`.
+- **Known-good baseline** — `--baseline <file>` records SHA-256 + verdict per model; `--skip-unchanged` skips rescanning clean files, flags `CHANGED`, and a hash-locked allowlist downgrades confirmed false positives to `KNOWN-FP`.
 - **Model diffing** — `malspark diff a.gguf b.gguf` compares templates/metadata for tampering.
 - **Sandboxed preview** — `malspark preview <file>` runs a model in a restricted subprocess.
 - **Sanitize** — `malspark sanitize` strips poisoned chat templates and cleans metadata.
