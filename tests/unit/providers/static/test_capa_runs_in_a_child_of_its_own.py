@@ -38,6 +38,11 @@ from malspark.tools import staging
 from tests.credential_shapes import lowercase_body, password
 from tests.unit._process_table import running
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the child is reaped with os.wait4",
+)
+
 # What the tool answers when the child gave no document, as it always has.
 NO_RESULT = (
     "capa produced no result within its budget, or its worker exited without an answer "
