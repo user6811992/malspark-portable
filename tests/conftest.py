@@ -1,4 +1,6 @@
 import gc
+import inspect
+import os
 import sys
 import tempfile
 import time
@@ -47,15 +49,66 @@ def _synthetic_pe_survives_a_write() -> bool:
         return False
 
 
+@cache
+def _symlinks_work() -> bool:
+    """Whether this host may create a symbolic link (Windows needs Developer Mode)."""
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "target"
+            target.write_text("x", encoding="utf-8")
+            link = Path(folder) / "link"
+            link.symlink_to(target)
+            return link.read_text(encoding="utf-8") == "x"
+    except (OSError, NotImplementedError):
+        return False
+
+
+@cache
+def _module_mentions(path: str, needle: str) -> bool:
+    try:
+        return needle in Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def _test_source(item: pytest.Item) -> str:
+    function = getattr(item, "function", None)
+    if function is None:
+        return ""
+    try:
+        return inspect.getsource(function)
+    except (OSError, TypeError):
+        return ""
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Skip the modules whose samples this host's malware protection deletes."""
-    if _synthetic_pe_survives_a_write():
-        return
-    reason = "this host's malware protection quarantines the synthetic PE these tests write"
-    for item in items:
-        module = getattr(item, "module", None)
-        if module is not None and hasattr(module, "SyntheticPE"):
-            item.add_marker(pytest.mark.skip(reason=reason))
+    """Skip the tests this host cannot run: quarantined samples, symlinks, POSIX modes."""
+    if not _synthetic_pe_survives_a_write():
+        reason = "this host's malware protection quarantines the synthetic PE these tests write"
+        for item in items:
+            module = getattr(item, "module", None)
+            if module is not None and hasattr(module, "SyntheticPE"):
+                item.add_marker(pytest.mark.skip(reason=reason))
+    if not _symlinks_work():
+        reason = "this host cannot create symlinks (Windows without Developer Mode)"
+        for item in items:
+            module = getattr(item, "module", None)
+            path = getattr(module, "__file__", None)
+            if not path or not _module_mentions(path, "symlink"):
+                continue
+            source = _test_source(item)
+            if "symlink_to(" in source or "os.symlink(" in source:
+                item.add_marker(pytest.mark.skip(reason=reason))
+    if os.name != "posix":
+        reason = "Windows has no POSIX permission bits"
+        for item in items:
+            module = getattr(item, "module", None)
+            path = getattr(module, "__file__", None)
+            if not path or not _module_mentions(path, "0o600"):
+                continue
+            source = _test_source(item)
+            if "S_IMODE" in source or ("0o600" in source and "chmod" in source):
+                item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @compiles(postgresql.UUID, "sqlite")
