@@ -366,6 +366,10 @@ class TestUpdate:
         assert first["ok"] and len(fetched) == 1
         assert attck_update.read_state()["last_update"]["triggered_by"] == {"user_id": "a"}
 
+    @pytest.mark.skipif(
+        os.name != "posix",
+        reason="Windows cannot rename a file over one an open reader holds",
+    )
     def test_a_reader_during_the_swap_reads_one_whole_file(
         self, cache: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -885,7 +889,15 @@ class TestTheChildProcess:
 
         assert answer["facts"]["version"] == "19.2"
         assert seen["command"][1] == "-P"
-        assert set(seen["env"]) <= {"PATH", "PYTHONPATH", "HOME"}
+        assert set(seen["env"]) <= {
+            "PATH",
+            "PYTHONPATH",
+            "HOME",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "SYSTEMROOT",
+        }
         assert seen["stdout"] is subprocess.DEVNULL
         assert not Path(seen["command"][-1]).exists()
         assert Path(seen["command"][-1]).parent == cache
