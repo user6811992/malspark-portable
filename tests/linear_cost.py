@@ -82,6 +82,12 @@ def cpu_seconds(
     """
     if clock is None:
         clock = time.process_time if whole_process else time.thread_time
+        if sys.platform == "win32":
+            # Windows' process and thread clocks tick in 15.6 ms steps; these
+            # calls run for less than that, so every measure would read zero.
+            # The wall clock there is high resolution; the best of the repeats
+            # and FLOOR_SECONDS keep load out of the ratio.
+            clock = time.perf_counter
     was_enabled = gc.isenabled()
     gc.disable()
     try:

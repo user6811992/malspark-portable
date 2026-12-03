@@ -1,6 +1,10 @@
 import gc
+import sys
+import tempfile
+import time
 from collections.abc import Iterator
 from functools import cache
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,6 +16,46 @@ from app.auth import throttle
 from malspark.app import MalsparkApp
 from malspark.core.ctype_locale import pin_character_classification
 from tests.golden_fixtures import report_absent_fixture_skips
+
+if sys.platform == "win32":
+    # CPython's thread and process clocks on Windows tick in 15.6 ms steps;
+    # the many cost tests time calls shorter than that and would read zero.
+    # The wall clock is high resolution there; their best-of-several reads and
+    # floors keep load out of the ratios.
+    time.thread_time = time.perf_counter
+    time.process_time = time.perf_counter
+
+
+@cache
+def _synthetic_pe_survives_a_write() -> bool:
+    """Whether this host keeps a synthetic PE once it is written and closed.
+
+    A host's malware protection may quarantine one on write, whatever the file
+    is named. Tests that build their sample from ``SyntheticPE`` cannot run
+    there, so they are skipped with this reason rather than failing on a file
+    the host removed.
+    """
+    from tests.unit.tools.synthetic_pe import SyntheticPE
+
+    blob = SyntheticPE().build()
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            probe = Path(folder) / "probe.bin"
+            probe.write_bytes(blob)
+            return probe.read_bytes() == blob
+    except OSError:
+        return False
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip the modules whose samples this host's malware protection deletes."""
+    if _synthetic_pe_survives_a_write():
+        return
+    reason = "this host's malware protection quarantines the synthetic PE these tests write"
+    for item in items:
+        module = getattr(item, "module", None)
+        if module is not None and hasattr(module, "SyntheticPE"):
+            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @compiles(postgresql.UUID, "sqlite")
