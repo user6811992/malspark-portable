@@ -22,6 +22,11 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the pinned launcher and its venv layout are POSIX (bin/python3, symlinks)",
+)
+
 LAUNCHER = Path(__file__).resolve().parents[3] / "scripts" / "floss" / "floss"
 MAIN = b'def main():\n    print("floss 3.1.1")\n    return 0\n'
 
