@@ -20,6 +20,20 @@ and our portability fixes.
 - Run `uv run python -m compileall -q src` and `uv run python -c "import malspark"`
   before submitting.
 
+## Windows test runs and antivirus
+
+The suite writes small synthetic PE files to its temporary directories. A
+host whose antivirus quarantines them skips those modules (the conftest probe
+detects it). To run them, exclude a dedicated directory in the antivirus
+product and point the test run's temp variables at it:
+
+```powershell
+New-Item -ItemType Directory -Force D:\malspark-av-tmp
+$env:TEMP = 'D:\malspark-av-tmp'
+$env:TMP  = 'D:\malspark-av-tmp'
+uv run pytest tests/ -q
+```
+
 ## Code style
 Ruff (line length 100, target py313). Run `uv run ruff check src`.
 
