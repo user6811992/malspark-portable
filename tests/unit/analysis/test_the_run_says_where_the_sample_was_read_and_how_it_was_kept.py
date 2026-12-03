@@ -49,6 +49,11 @@ from malspark.analysis.isolation import (
     sample_readers,
 )
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason="the isolation read uses POSIX credentials and /proc",
+)
+
 STDIO = {"mcp.servers.analysis.transport": "stdio", "mcp.servers.analysis.url": ""}
 WORKER = {"uid": 1000, "cap_eff_zero": True, "no_new_privs": False, "platform_names_in_env": []}
 # A child measured as kept from the worker on every count.
