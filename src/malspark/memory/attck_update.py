@@ -49,7 +49,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +204,9 @@ def _locked(
             yield taken
         finally:
             if taken:
+                if holder is not None:
+                    with suppress(OSError):
+                        path.with_name(HOLDER_NAME).unlink()
                 lock.release()
         return
     with path.open("a+") as handle:
@@ -399,8 +402,17 @@ PARSE_START_SECONDS = 30.0
 PARSE_SECONDS_PER_MB = 2.0
 
 # What the child is handed of the environment: enough to find the interpreter's
-# packages, nothing of the worker's credentials.
-_CHILD_ENV_NAMES = ("PATH", "PYTHONPATH", "HOME")
+# packages and its home directory (Windows reads USERPROFILE, not HOME),
+# nothing of the worker's credentials.
+_CHILD_ENV_NAMES = (
+    "PATH",
+    "PYTHONPATH",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "SYSTEMROOT",
+)
 
 
 def parse_timeout(path: Path) -> float:
@@ -680,8 +692,10 @@ def _next_check(cached: Mapping[str, Any], refresh_days: int | None) -> str | No
     if not cached.get("present"):
         return None
     try:
-        stamp = datetime.fromisoformat(str(cached["cached_at"])).timestamp()
-        return _iso_ts(stamp + refresh_days * 86400)
+        moment = datetime.fromisoformat(str(cached["cached_at"]))
+        if moment.tzinfo is None:  # a stored stamp without an offset is local time
+            moment = moment.astimezone()
+        return _iso((moment + timedelta(days=refresh_days)).astimezone(UTC))
     except (KeyError, OverflowError, OSError, ValueError):
         return None
 
