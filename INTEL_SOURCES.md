@@ -35,6 +35,16 @@ Reconstructed 2026-12-03 from our research notes (no prior list file existed).
   the child, CPU/address limits, wall-clock timeout) is a hardening reference for
   `sandboxed_preview.py`. **Not adoptable yet**: licence "to be announced on
   publication", Linux-only (`resource`).
+- **Local probe result (2026-12-03, negative):** an original, from-scratch
+  white-box probe (planted 3-bit trigger vs clean 16-bit Boolean function, plus
+  a label-randomised control) was run against the local llama.cpp server.
+  `qwen2.5-3b-instruct-q4_k_m` scored 3/12 on real cases and 4/12 on the
+  randomized control — at/below chance, with a strong "backdoored" answer bias.
+  `DeepSeek-V4-Pro-Qwen3.5-9B-...` failed the JSON schema in 5 of 8 trials even
+  with a 512-token budget. No usable detection signal with the models on hand,
+  so no original tool was written. Revisit only with a stronger tool-using model;
+  the reusable methodology is the randomized-label leak gate, the parse-success
+  gate, and black-box vs white-box paired comparison.
 - `AiGoesBurr/reverse-skill` (upstream `zhaoxuya520/reverse-skill`) — Windows-first
   routing playbooks including `llm-security/`, `supply-chain-security/`,
   `malware-analysis/`; 221-case routing regression and a supply-chain pin gate.
