@@ -109,6 +109,17 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             source = _test_source(item)
             if "S_IMODE" in source or ("0o600" in source and "chmod" in source):
                 item.add_marker(pytest.mark.skip(reason=reason))
+        cred_reason = "Windows has no POSIX user or group ids"
+        for item in items:
+            module = getattr(item, "module", None)
+            path = getattr(module, "__file__", None)
+            if not path or not any(
+                _module_mentions(path, name) for name in ("geteuid", "getegid", "getuid")
+            ):
+                continue
+            source = _test_source(item)
+            if any(f"os.{name}(" in source for name in ("geteuid", "getegid", "getuid")):
+                item.add_marker(pytest.mark.skip(reason=cred_reason))
 
 
 @compiles(postgresql.UUID, "sqlite")
