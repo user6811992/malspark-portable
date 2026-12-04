@@ -144,6 +144,19 @@ backup_models, hash_models, find_large_files, find_duplicates, diff_dirs, diff, 
 2. **Collaborator testing** — aigoesburr1 tests on Arc A770 (16GB VRAM) with larger models.
 3. **Cross-platform CI run** — trigger the portable-ci-cross workflow to verify Linux/macOS.
 4. **Upstream selective porting** — review upstream commits for portable-relevant features (create-admin, ghidra fixes, FLOSS availability).
-5. **rea integration** — study rohitg00/rea agent orchestration for deeper binary analysis in Malspark.
+5. **rea integration** — study `morluto/rea` (canonical, ~488k stars; `rohitg00/rea` is a 6-star fork) agent orchestration for deeper binary analysis in Malspark.
 6. **Modelscan test fixture** — validate against clearml CVE-2024-24590 pickle payload (done, but add to CI).
 7. **ik_llama.cpp evaluation** — test performance improvement on RX 5700 XT.
+
+## Potential addons / research (repolist review 2026-12-03)
+
+Full source list and rationale in [INTEL_SOURCES.md](INTEL_SOURCES.md). Patterns to borrow, not code to vendor.
+
+1. **Known-bad model IOC list (high)** — plain-text list of malicious GGUF/model SHA-256 hashes and names, swept against local model directories. Every scan already computes SHA-256, so the lookup is nearly free. Pattern from `0xNyk/agent-security` (MIT) `ioc-sweep`. A stale list yields only hints, never a clean verdict.
+2. **Destructive `gh` action guard (high)** — repo-specific confirmation before visibility changes, delete, transfer, or release. Directly motivated by the accidental public v0.3.0 publish; same MIT source (`guard`/`harden`).
+3. **Rule-change golden masters (medium)** — snapshot scans of a fixed model set before changing gate rules, diff after. Combines our `verify_changes.py` habit with `huggingface/atif-scan` (MIT) gold masters; protects against silent verdict drift.
+4. **Expected-but-visible allowances (medium)** — our `KNOWN_FP` verdict already marks known false positives without hiding them; consider adding reviewer notes and hash+rule+reason expiry, following `atif-scan` allowances.
+5. **Lean static-provider routing (research)** — `aicodeking/leanrea` (MIT) replaces a 207-tool MCP layer with an 8 KB skill, benchmarked 38% faster / 60% fewer tokens. Its tool router is macOS-centric, so Windows value is limited; note aigoesburr's `leanrea-collapse` branch.
+6. **Sandbox hardening (research)** — `microsoft/agent-governance-toolkit` (MIT) policy enforcement / zero-trust identity / execution sandboxing as input to `sandboxed_preview.py`.
+7. **Watch only** — `morluto/kuna` (agent-first Rust decompiler, possible lighter Ghidra); `aicodeking/PandaOrchestrator` (model-card matcher, relevant to live-scan model selection failures); `microsoft/sarif-sdk` (SARIF output for CI).
+8. **Rejected after review** — `erkamyaman/safe-anything` (source/config scanner, skips binaries over 2 MB — cannot read a GGUF); the Blackwell audit benchmark (no detection signal with local models, licence unpublished).
