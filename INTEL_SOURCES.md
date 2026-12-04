@@ -67,5 +67,30 @@ Reconstructed 2026-12-03 from our research notes (no prior list file existed).
 - `rohitg00/agentmemory`, `volcengine/OpenViking`, `google-gemini/gemini-skills`
   — agent memory/skills work, no overlap with clean-model gating.
 
+### Combined repolist review (2026-12-03, 160 owners / 164 repos)
+
+All 164 repositories were queried for stars, licence, language and push date;
+61 owners were profile-only and most of the rest are agent/UI frameworks with
+no model-security overlap. Worth keeping:
+- `0xNyk/agent-security` (MIT, active) — "CLEAN means no known pattern matched,
+  not safe" is our own scanner's stance. Borrow the designs: a published-IOC
+  sweep against local files (we already compute SHA-256 for every model, so a
+  known-bad-model hash list is cheap), a pre-fetch URL classifier to complement
+  `hf_download_safe.py`, and a repo-specific brake on destructive `gh` actions
+  such as visibility changes. Bash/Git core — reimplement in Python, do not vendor.
+- `huggingface/atif-scan` (MIT) — "review candidates, not verdicts", unknowns
+  never treated as clean, allowances that mark expected findings without hiding
+  them, and golden-master snapshots before rule changes. Closely matches our
+  `KNOWN-FP` allowlist and baseline design; methodology only.
+- `aicodeking/leanrea` (MIT) — 8 KB skill replacing a 207-tool REA MCP layer,
+  benchmarked 38% faster and 60% fewer tokens. Relevant to our static-provider
+  design, but its tool router is macOS-centric; Windows value is limited.
+- `microsoft/agent-governance-toolkit` (MIT) — sandboxing/policy reference for
+  `sandboxed_preview.py`. Watch-only: `morluto/kuna` (agent-first decompiler),
+  `mozilla-ai/llamafile-builder`, `aicodeking/PandaOrchestrator` (model-card
+  matcher — relevant to our live-scan model selection), `microsoft/sarif-sdk`.
+- **Correction:** the canonical `rea` is `morluto/rea` (~488k stars);
+  `rohitg00/rea` (6 stars) is a fork. Earlier notes tracked the fork.
+
 **No action** — upstream Malspark (docs/deps only), modelscan, mithridatium,
 clearml, gemini-cli-security.
